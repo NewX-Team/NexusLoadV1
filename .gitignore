@@ -1,0 +1,13 @@
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Dependencies & virtual environments
+node_modules/
+.venv/
+__pycache__/
+
+# OS & logs
+.DS_Store
+*.log
