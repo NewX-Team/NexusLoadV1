@@ -1,6 +1,7 @@
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
+import aiRoutes from "./routes/aiRoutes.js";
 
 dotenv.config();
 
@@ -29,6 +30,9 @@ app.get("/api/health", (req, res) => {
     message: "Nexus Load Backend is healthy"
   });
 });
+
+// Integrasi AI Engine
+app.use("/api/ai", aiRoutes);
 
 // Menjalankan server
 app.listen(PORT, () => {
