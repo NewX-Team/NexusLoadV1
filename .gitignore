@@ -11,3 +11,7 @@ __pycache__/
 # OS & logs
 .DS_Store
 *.log
+
+# Local development uploads
+uploads/
+backend/uploads/

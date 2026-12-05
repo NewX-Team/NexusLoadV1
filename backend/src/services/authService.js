@@ -241,7 +241,11 @@ export async function getAuthenticatedProfile(userId) {
          cm.created_at AS joined_at,
          c.id AS company_id,
          c.name AS company_name,
+         c.description,
          c.industry_category,
+         c.contact_email,
+         c.contact_phone,
+         c.address,
          c.verification_status
        FROM company_members cm
        INNER JOIN companies c ON c.id = cm.company_id
@@ -274,8 +278,9 @@ export async function getAuthenticatedProfile(userId) {
          c.name AS company_name,
          dp.full_name,
          dp.phone_number,
+         dp.license_number,
          dp.license_type,
-         dp.license_expires_at
+         TO_CHAR(dp.license_expires_at, 'YYYY-MM-DD') AS license_expires_at
        FROM driver_profiles dp
        INNER JOIN companies c ON c.id = dp.company_id
        WHERE dp.user_id = $1

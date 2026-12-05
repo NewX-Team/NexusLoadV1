@@ -18,7 +18,11 @@ export interface CompanyMembership {
   joined_at: string;
   company_id: string;
   company_name: string;
+  description?: string | null;
   industry_category: string;
+  contact_email?: string | null;
+  contact_phone?: string | null;
+  address?: string;
   verification_status: string;
 }
 
@@ -28,6 +32,7 @@ export interface DriverProfileInfo {
   company_name: string;
   full_name: string;
   phone_number: string;
+  license_number?: string;
   license_type: string;
   license_expires_at: string;
 }
@@ -77,10 +82,10 @@ interface RawBackendEnvelope<T> {
 
 const AUTH_REQUEST_TIMEOUT_MS = 8000;
 
-async function authFetch<T>(
+export async function authFetch<T>(
   path: string,
   options: {
-    method: "GET" | "POST";
+    method: "GET" | "POST" | "PATCH";
     body?: unknown;
     signal?: AbortSignal;
   }

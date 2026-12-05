@@ -4,6 +4,10 @@ import cookieParser from "cookie-parser";
 import aiRoutes from "./routes/aiRoutes.js";
 import dbRoutes from "./routes/dbRoutes.js";
 import authRoutes from "./routes/authRoutes.js";
+import companyRoutes from "./routes/companyRoutes.js";
+import vehicleRoutes from "./routes/vehicleRoutes.js";
+import driverRoutes from "./routes/driverRoutes.js";
+import adminRoutes from "./routes/adminRoutes.js";
 import { getFrontendOrigin } from "./config/auth.js";
 
 /**
@@ -40,6 +44,18 @@ export function createApp() {
 
   // Integrasi Authentication & Authorization
   app.use("/api/auth", authRoutes);
+
+  // Integrasi Profil Perusahaan & Onboarding
+  app.use("/api/company", companyRoutes);
+
+  // Integrasi Manajemen Armada
+  app.use("/api/vehicles", vehicleRoutes);
+
+  // Integrasi Manajemen Pengemudi
+  app.use("/api/drivers", driverRoutes);
+
+  // Integrasi Super Admin Verification
+  app.use("/api/admin", adminRoutes);
 
   // Integrasi AI Engine
   app.use("/api/ai", aiRoutes);

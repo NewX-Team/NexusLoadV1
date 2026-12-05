@@ -9,6 +9,8 @@ import {
   type AccountType,
   type AuthMeData,
 } from "@/lib/api/auth";
+import { formatLicenseTypeLabel } from "@/lib/api/drivers";
+import { CompanyVerificationSection } from "@/components/CompanyVerificationSection";
 
 type DashboardState =
   | { status: "loading" }
@@ -138,8 +140,14 @@ export function DashboardContent() {
     );
   }
 
-  const { user, company_membership, driver_profile, profile_completed, profile_message } =
-    state.profile;
+  const {
+    user,
+    company_membership,
+    driver_profile,
+    profile_completed,
+    profile_status,
+    profile_message,
+  } = state.profile;
 
   return (
     <div className="flex flex-1 flex-col bg-zinc-50 font-sans text-zinc-900 dark:bg-zinc-950 dark:text-zinc-50">
@@ -236,121 +244,251 @@ export function DashboardContent() {
 
         {user.account_type === "company" && (
           <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-            <h2 className="text-lg font-semibold text-zinc-950 dark:text-zinc-50">
-              Informasi Perusahaan (Company Membership)
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-lg font-semibold text-zinc-950 dark:text-zinc-50">
+                Informasi Perusahaan (Company Membership)
+              </h2>
 
-            {company_membership ? (
-              <dl className="mt-4 grid grid-cols-1 gap-4 rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-4 sm:grid-cols-2 lg:grid-cols-4 dark:border-emerald-900/60 dark:bg-emerald-950/20">
-                <div>
-                  <dt className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Nama Perusahaan
-                  </dt>
-                  <dd className="mt-1 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                    {company_membership.company_name}
-                  </dd>
+              {company_membership && (
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <Link
+                    href="/dashboard/fleet"
+                    className="rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-700"
+                  >
+                    Kelola Armada
+                  </Link>
+                  {company_membership.verification_status === "verified" && (
+                    <Link
+                      href="/dashboard/drivers"
+                      className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-1.5 text-xs font-semibold text-blue-700 transition hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
+                    >
+                      Kelola Driver
+                    </Link>
+                  )}
+                  <span
+                    className={`rounded-full px-3 py-1 font-mono text-xs font-medium ${
+                      company_membership.verification_status === "verified"
+                        ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800"
+                        : "bg-amber-50 text-amber-700 ring-1 ring-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800"
+                    }`}
+                  >
+                    Status: {company_membership.verification_status}
+                  </span>
                 </div>
-                <div>
-                  <dt className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Peran Keanggotaan
-                  </dt>
-                  <dd className="mt-1 font-mono text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                    {company_membership.membership_type}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Kategori Industri
-                  </dt>
-                  <dd className="mt-1 text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                    {company_membership.industry_category}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Status Verifikasi
-                  </dt>
-                  <dd className="mt-1 font-mono text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                    {company_membership.verification_status}
-                  </dd>
-                </div>
-              </dl>
+              )}
+            </div>
+
+            {company_membership && profile_status !== "company_profile_incomplete" ? (
+              <div className="mt-4 space-y-4">
+                <dl className="grid grid-cols-1 gap-4 rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-4 sm:grid-cols-2 lg:grid-cols-3 dark:border-zinc-800 dark:bg-zinc-950/60">
+                  <div>
+                    <dt className="text-xs text-zinc-500 dark:text-zinc-400">
+                      Nama Perusahaan
+                    </dt>
+                    <dd className="mt-1 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                      {company_membership.company_name}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-zinc-500 dark:text-zinc-400">
+                      Kategori Industri
+                    </dt>
+                    <dd className="mt-1 text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                      {company_membership.industry_category}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-zinc-500 dark:text-zinc-400">
+                      Peran Keanggotaan
+                    </dt>
+                    <dd className="mt-1 font-mono text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                      {company_membership.membership_type}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-zinc-500 dark:text-zinc-400">
+                      Alamat
+                    </dt>
+                    <dd className="mt-1 text-sm text-zinc-900 dark:text-zinc-100">
+                      {company_membership.address || "-"}
+                    </dd>
+                  </div>
+                  {company_membership.contact_email && (
+                    <div>
+                      <dt className="text-xs text-zinc-500 dark:text-zinc-400">
+                        Email Perusahaan
+                      </dt>
+                      <dd className="mt-1 font-mono text-sm text-zinc-900 dark:text-zinc-100">
+                        {company_membership.contact_email}
+                      </dd>
+                    </div>
+                  )}
+                  {company_membership.contact_phone && (
+                    <div>
+                      <dt className="text-xs text-zinc-500 dark:text-zinc-400">
+                        Nomor Telepon
+                      </dt>
+                      <dd className="mt-1 font-mono text-sm text-zinc-900 dark:text-zinc-100">
+                        {company_membership.contact_phone}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+
+                {company_membership.description && (
+                  <div className="rounded-xl border border-zinc-100 bg-zinc-50/50 p-4 dark:border-zinc-800 dark:bg-zinc-950/40">
+                    <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                      Deskripsi Perusahaan
+                    </p>
+                    <p className="mt-1 text-sm text-zinc-700 dark:text-zinc-300">
+                      {company_membership.description}
+                    </p>
+                  </div>
+                )}
+              </div>
             ) : (
-              <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/70 p-4 dark:border-amber-900/70 dark:bg-amber-950/30">
-                <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">
-                  Profil Perusahaan Belum Dilengkapi
-                </p>
-                <p className="mt-1 text-sm text-amber-800 dark:text-amber-300">
-                  {profile_message ||
-                    "Akun Company Anda belum terhubung ke data perusahaan (company_members). Fitur pembuatan profil perusahaan akan ditambahkan pada tahap berikutnya."}
-                </p>
-                <p className="mt-2 font-mono text-xs text-amber-700 dark:text-amber-400">
-                  Status: {profile_completed ? "completed" : "company_profile_incomplete"}
-                </p>
+              <div className="mt-4 flex flex-col gap-4 rounded-xl border border-amber-200 bg-amber-50/70 p-4 sm:flex-row sm:items-center sm:justify-between dark:border-amber-900/70 dark:bg-amber-950/30">
+                <div>
+                  <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">
+                    Profil Perusahaan Belum Dilengkapi
+                  </p>
+                  <p className="mt-1 text-sm text-amber-800 dark:text-amber-300">
+                    {profile_message ||
+                      "Akun Company Anda belum terhubung ke data perusahaan. Lengkapi profil perusahaan untuk mengaktifkan keanggotaan Owner."}
+                  </p>
+                  <p className="mt-2 font-mono text-xs text-amber-700 dark:text-amber-400">
+                    Status: {profile_completed ? "completed" : "company_profile_incomplete"}
+                  </p>
+                </div>
+
+                <Link
+                  href="/onboarding/company"
+                  className="inline-flex shrink-0 items-center justify-center rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
+                >
+                  Lengkapi Profil Perusahaan
+                </Link>
               </div>
             )}
           </section>
         )}
 
-        {user.account_type === "driver" && (
-          <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-            <h2 className="text-lg font-semibold text-zinc-950 dark:text-zinc-50">
-              Informasi Pengemudi (Driver Profile)
-            </h2>
+        {user.account_type === "company" &&
+          company_membership &&
+          profile_status !== "company_profile_incomplete" && (
+            <CompanyVerificationSection
+              verificationStatus={company_membership.verification_status}
+              onVerificationUpdated={() => {
+                void handleRetry();
+              }}
+            />
+          )}
 
-            {driver_profile ? (
-              <dl className="mt-4 grid grid-cols-1 gap-4 rounded-xl border border-zinc-200 bg-zinc-50 p-4 sm:grid-cols-2 lg:grid-cols-4 dark:border-zinc-800 dark:bg-zinc-950/60">
-                <div>
-                  <dt className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Nama Lengkap
-                  </dt>
-                  <dd className="mt-1 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                    {driver_profile.full_name}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Perusahaan
-                  </dt>
-                  <dd className="mt-1 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                    {driver_profile.company_name}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Jenis SIM
-                  </dt>
-                  <dd className="mt-1 font-mono text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                    {driver_profile.license_type}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Nomor Telepon
-                  </dt>
-                  <dd className="mt-1 font-mono text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                    {driver_profile.phone_number}
-                  </dd>
-                </div>
-              </dl>
-            ) : (
-              <p className="mt-3 text-sm text-amber-700 dark:text-amber-300">
-                Profil pengemudi belum tersedia.
-              </p>
-            )}
-          </section>
+        {user.account_type === "driver" && (
+          <div className="space-y-6">
+            <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+              <h2 className="text-lg font-semibold text-zinc-950 dark:text-zinc-50">
+                Informasi Pengemudi (Driver Profile)
+              </h2>
+
+              {driver_profile ? (
+                <dl className="mt-4 grid grid-cols-1 gap-4 rounded-xl border border-zinc-200 bg-zinc-50 p-4 sm:grid-cols-2 lg:grid-cols-3 dark:border-zinc-800 dark:bg-zinc-950/60">
+                  <div>
+                    <dt className="text-xs text-zinc-500 dark:text-zinc-400">
+                      Nama Lengkap
+                    </dt>
+                    <dd className="mt-1 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                      {driver_profile.full_name}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-zinc-500 dark:text-zinc-400">
+                      Perusahaan
+                    </dt>
+                    <dd className="mt-1 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                      {driver_profile.company_name}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-zinc-500 dark:text-zinc-400">
+                      Nomor Telepon
+                    </dt>
+                    <dd className="mt-1 font-mono text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                      {driver_profile.phone_number}
+                    </dd>
+                  </div>
+                  {driver_profile.license_number && (
+                    <div>
+                      <dt className="text-xs text-zinc-500 dark:text-zinc-400">
+                        Nomor SIM
+                      </dt>
+                      <dd className="mt-1 font-mono text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                        {driver_profile.license_number}
+                      </dd>
+                    </div>
+                  )}
+                  <div>
+                    <dt className="text-xs text-zinc-500 dark:text-zinc-400">
+                      Jenis SIM
+                    </dt>
+                    <dd className="mt-1 text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                      {formatLicenseTypeLabel(driver_profile.license_type)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-zinc-500 dark:text-zinc-400">
+                      Masa Berlaku SIM
+                    </dt>
+                    <dd className="mt-1 font-mono text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                      {driver_profile.license_expires_at}
+                    </dd>
+                  </div>
+                </dl>
+              ) : (
+                <p className="mt-3 text-sm text-amber-700 dark:text-amber-300">
+                  Profil pengemudi belum tersedia.
+                </p>
+              )}
+            </section>
+
+            <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+              <h2 className="text-lg font-semibold text-zinc-950 dark:text-zinc-50">
+                Daftar Perjalanan yang Ditugaskan
+              </h2>
+              <div className="mt-4 rounded-xl border border-dashed border-zinc-200 p-6 text-center dark:border-zinc-800">
+                <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
+                  Belum ada perjalanan yang ditugaskan.
+                </p>
+                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                  Fitur penugasan perjalanan (Trip Management) belum tersedia pada
+                  tahap ini dan akan ditambahkan pada pengembangan berikutnya.
+                </p>
+              </div>
+            </section>
+          </div>
         )}
 
         {user.account_type === "super_admin" && (
-          <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-            <h2 className="text-lg font-semibold text-zinc-950 dark:text-zinc-50">
-              Workspace Super Admin (Sementara)
-            </h2>
-            <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
-              Anda masuk sebagai <span className="font-semibold">super_admin</span>.
-              Panel verifikasi perusahaan, dokumen, dan inspeksi akan dibangun pada
-              tahap berikutnya.
-            </p>
+          <section className="rounded-2xl border border-purple-200 bg-white p-6 shadow-sm dark:border-purple-900/60 dark:bg-zinc-900">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-lg font-semibold text-zinc-950 dark:text-zinc-50">
+                  Workspace Super Admin
+                </h2>
+                <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+                  Anda masuk sebagai{" "}
+                  <span className="font-semibold">super_admin</span>. Buka panel
+                  verifikasi untuk memeriksa profil perusahaan dan dokumen
+                  legalitasnya.
+                </p>
+              </div>
+
+              <Link
+                href="/admin/companies"
+                className="inline-flex shrink-0 items-center justify-center rounded-xl bg-purple-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-purple-700"
+              >
+                Kelola Verifikasi Perusahaan
+              </Link>
+            </div>
           </section>
         )}
 
