@@ -278,6 +278,12 @@ export function DashboardContent() {
                   >
                     Permintaan Pengiriman
                   </Link>
+                  <Link
+                    href="/dashboard/bookings"
+                    className="rounded-xl border border-purple-200 bg-purple-50 px-3.5 py-1.5 text-xs font-semibold text-purple-700 transition hover:bg-purple-100 dark:border-purple-900 dark:bg-purple-950/60 dark:text-purple-300"
+                  >
+                    Booking
+                  </Link>
                   <span
                     className={`rounded-full px-3 py-1 font-mono text-xs font-medium ${
                       company_membership.verification_status === "verified"

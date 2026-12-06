@@ -10,6 +10,7 @@ import driverRoutes from "./routes/driverRoutes.js";
 import tripRoutes from "./routes/tripRoutes.js";
 import driverTripRoutes from "./routes/driverTripRoutes.js";
 import shipmentRoutes from "./routes/shipmentRoutes.js";
+import bookingRoutes from "./routes/bookingRoutes.js";
 import adminRoutes from "./routes/adminRoutes.js";
 import { getFrontendOrigin } from "./config/auth.js";
 
@@ -63,6 +64,9 @@ export function createApp() {
 
   // Integrasi Shipment Management
   app.use("/api/shipments", shipmentRoutes);
+
+  // Integrasi Booking System
+  app.use("/api/bookings", bookingRoutes);
 
   // Integrasi Super Admin Verification
   app.use("/api/admin", adminRoutes);

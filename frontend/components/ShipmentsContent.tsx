@@ -473,6 +473,14 @@ export function ShipmentsContent() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
+                      {shipment.status === "open" && (
+                        <Link
+                          href={`/dashboard/bookings?shipmentRequestId=${shipment.id}&tab=search`}
+                          className="rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-blue-700"
+                        >
+                          Cari Trip
+                        </Link>
+                      )}
                       {canEdit && (
                         <button
                           type="button"

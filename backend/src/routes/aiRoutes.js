@@ -1,5 +1,11 @@
 import { Router } from "express";
 import { AiEngineError, checkAiEngineHealth } from "../services/aiEngineClient.js";
+import { authenticate, requireRole } from "../middleware/authMiddleware.js";
+import {
+  listBackhaul,
+  scanBackhaul,
+  updateBackhaulStatus,
+} from "../controllers/backhaulOpportunityController.js";
 
 const router = Router();
 
@@ -37,5 +43,27 @@ router.get("/health", async (req, res) => {
     });
   }
 });
+
+/**
+ * Nexus Opportunity Engine (Backhaul) endpoints — khusus akun Company.
+ */
+router.post(
+  "/opportunities/backhaul/scan",
+  authenticate,
+  requireRole("company"),
+  scanBackhaul
+);
+router.get(
+  "/opportunities/backhaul",
+  authenticate,
+  requireRole("company"),
+  listBackhaul
+);
+router.patch(
+  "/opportunities/backhaul/:id/status",
+  authenticate,
+  requireRole("company"),
+  updateBackhaulStatus
+);
 
 export default router;

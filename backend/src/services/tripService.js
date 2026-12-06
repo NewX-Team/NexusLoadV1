@@ -6,6 +6,7 @@ import {
   resolveSafeUploadPath,
 } from "../config/storage.js";
 import { getCompanyProfileByUserId } from "./companyService.js";
+import { insertCompanyNotifications } from "./bookingService.js";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -917,7 +918,7 @@ export async function cancelCompanyTrip(userId, tripId) {
     await client.query("BEGIN");
 
     const tripRes = await client.query(
-      `SELECT id, status
+      `SELECT id, status, origin_location, destination_location
        FROM trips
        WHERE id = $1 AND company_id = $2
        FOR UPDATE`,
@@ -938,6 +939,51 @@ export async function cancelCompanyTrip(userId, tripId) {
         {
           statusCode: 409,
           code: "TRIP_CANNOT_BE_CANCELLED",
+        }
+      );
+    }
+
+    // Tolak pembatalan trip apabila sudah ada booking aktif (confirmed/in_progress/completed)
+    const activeBookingCheck = await client.query(
+      `SELECT 1
+       FROM bookings
+       WHERE trip_id = $1
+         AND status IN ('confirmed', 'in_progress', 'completed')
+       LIMIT 1`,
+      [tripId]
+    );
+    if (activeBookingCheck.rowCount > 0) {
+      throw new TripError(
+        "Trip cannot be cancelled while it has active confirmed bookings; cancel the bookings first",
+        {
+          statusCode: 409,
+          code: "TRIP_HAS_ACTIVE_BOOKINGS",
+        }
+      );
+    }
+
+    // Batalkan booking pending pada trip ini dan beritahu requester
+    const cancelledPendingRes = await client.query(
+      `UPDATE bookings
+       SET status = 'cancelled'
+       WHERE trip_id = $1 AND status = 'pending'
+       RETURNING id, requester_company_id, shipment_request_id`,
+      [tripId]
+    );
+
+    for (const pendingBooking of cancelledPendingRes.rows) {
+      await insertCompanyNotifications(
+        client,
+        pendingBooking.requester_company_id,
+        {
+          notificationType: "booking_cancelled",
+          title: "Permintaan Booking Dibatalkan",
+          message: `Trip untuk rute ${trip.origin_location} → ${trip.destination_location} dibatalkan oleh penyedia armada sehingga booking pending Anda otomatis dibatalkan.`,
+          metadata: {
+            booking_id: pendingBooking.id,
+            trip_id: tripId,
+            shipment_request_id: pendingBooking.shipment_request_id,
+          },
         }
       );
     }

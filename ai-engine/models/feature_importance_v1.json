@@ -1,0 +1,157 @@
+{
+  "model_version": "1.0.0",
+  "dataset_version": "1.0.0",
+  "logistic_regression": {
+    "intercept": 0.014781,
+    "coefficients": [
+      {
+        "feature": "num__delivery_deadline_slack_hours",
+        "coefficient": 0.80656,
+        "abs_coefficient": 0.80656,
+        "direction": "positive"
+      },
+      {
+        "feature": "cat__vehicle_inspection_status_fit",
+        "coefficient": 0.554198,
+        "abs_coefficient": 0.554198,
+        "direction": "positive"
+      },
+      {
+        "feature": "cat__vehicle_inspection_status_needs_attention",
+        "coefficient": -0.486883,
+        "abs_coefficient": 0.486883,
+        "direction": "negative"
+      },
+      {
+        "feature": "num__turnaround_time_hours",
+        "coefficient": 0.392477,
+        "abs_coefficient": 0.392477,
+        "direction": "positive"
+      },
+      {
+        "feature": "num__volume_utilization_ratio",
+        "coefficient": 0.386877,
+        "abs_coefficient": 0.386877,
+        "direction": "positive"
+      },
+      {
+        "feature": "num__weight_utilization_ratio",
+        "coefficient": 0.380172,
+        "abs_coefficient": 0.380172,
+        "direction": "positive"
+      },
+      {
+        "feature": "num__pickup_to_departure_buffer_hours",
+        "coefficient": 0.348775,
+        "abs_coefficient": 0.348775,
+        "direction": "positive"
+      },
+      {
+        "feature": "num__has_vehicle_preference",
+        "coefficient": 0.097598,
+        "abs_coefficient": 0.097598,
+        "direction": "positive"
+      },
+      {
+        "feature": "num__estimated_return_duration_hours",
+        "coefficient": 0.090581,
+        "abs_coefficient": 0.090581,
+        "direction": "positive"
+      },
+      {
+        "feature": "cat__vehicle_inspection_status_unknown",
+        "coefficient": -0.059014,
+        "abs_coefficient": 0.059014,
+        "direction": "negative"
+      }
+    ],
+    "interpretation_note": "Koefisien menunjukkan hubungan linear log-odds fitur yang terstandarisasi terhadap label simulasi opportunity_suitability, bukan pengaruh kausal di dunia nyata."
+  },
+  "random_forest": {
+    "gini_importance_final_model": [
+      {
+        "feature": "num__delivery_deadline_slack_hours",
+        "importance": 0.349715
+      },
+      {
+        "feature": "num__turnaround_time_hours",
+        "importance": 0.180926
+      },
+      {
+        "feature": "num__weight_utilization_ratio",
+        "importance": 0.136206
+      },
+      {
+        "feature": "num__volume_utilization_ratio",
+        "importance": 0.135898
+      },
+      {
+        "feature": "num__pickup_to_departure_buffer_hours",
+        "importance": 0.108506
+      },
+      {
+        "feature": "cat__vehicle_inspection_status_fit",
+        "importance": 0.041623
+      },
+      {
+        "feature": "cat__vehicle_inspection_status_needs_attention",
+        "importance": 0.02053
+      },
+      {
+        "feature": "num__estimated_return_duration_hours",
+        "importance": 0.017881
+      },
+      {
+        "feature": "cat__vehicle_inspection_status_unknown",
+        "importance": 0.004594
+      },
+      {
+        "feature": "num__has_vehicle_preference",
+        "importance": 0.004119
+      }
+    ],
+    "permutation_importance_validation_pr_auc": [
+      {
+        "feature": "delivery_deadline_slack_hours",
+        "importance_mean": 0.119466,
+        "importance_std": 0.011073
+      },
+      {
+        "feature": "turnaround_time_hours",
+        "importance_mean": 0.034959,
+        "importance_std": 0.007426
+      },
+      {
+        "feature": "volume_utilization_ratio",
+        "importance_mean": 0.033262,
+        "importance_std": 0.006418
+      },
+      {
+        "feature": "weight_utilization_ratio",
+        "importance_mean": 0.024482,
+        "importance_std": 0.006457
+      },
+      {
+        "feature": "vehicle_inspection_status",
+        "importance_mean": 0.02253,
+        "importance_std": 0.006351
+      },
+      {
+        "feature": "pickup_to_departure_buffer_hours",
+        "importance_mean": 0.013512,
+        "importance_std": 0.006096
+      },
+      {
+        "feature": "estimated_return_duration_hours",
+        "importance_mean": 0.001486,
+        "importance_std": 0.001115
+      },
+      {
+        "feature": "has_vehicle_preference",
+        "importance_mean": -0.000455,
+        "importance_std": 0.001138
+      }
+    ],
+    "correlation_caveat": "Gini maupun permutation importance dapat terbagi antarfitur yang saling berkorelasi (misal weight_utilization_ratio <-> volume_utilization_ratio r=0.55 dan turnaround_time_hours <-> pickup_to_departure_buffer_hours r=0.56). Selain itu, pentingnya fitur pada dataset sintetis tidak otomatis merepresentasikan faktor terpenting di industri logistik nyata."
+  }
+}

@@ -1,16 +1,30 @@
-from fastapi import FastAPI
+from contextlib import asynccontextmanager
+import logging
+import math
+from typing import Any, AsyncIterator
+
+from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 import uvicorn
 
-from app.routers import health
+from app.routers import health, opportunities
+from app.services.opportunity_scoring_service import (
+    ModelNotLoadedError,
+    scoring_service,
+)
 
 APP_NAME = "Nexus Load AI Engine"
 APP_DESCRIPTION = (
-    "Fondasi layanan AI Engine untuk Nexus Load (Nexus Opportunity Engine) "
-    "yang dirancang untuk optimasi kapasitas logistik."
+    "Layanan AI Engine untuk Nexus Load (Nexus Opportunity Engine) "
+    "yang melakukan scoring dan ranking kandidat backhaul menggunakan model lokal."
 )
 APP_VERSION = "0.1.0"
+
+logger = logging.getLogger("nexus_ai_engine")
 
 
 class RootResponse(BaseModel):
@@ -23,6 +37,27 @@ class RootResponse(BaseModel):
     docs_url: str = Field(description="Lokasi dokumentasi interaktif Swagger UI")
 
 
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """Load ML model artifacts once on startup."""
+    try:
+        scoring_service.load_artifacts()
+        logger.info("Nexus Opportunity Engine model artifacts loaded successfully.")
+    except ModelNotLoadedError as exc:
+        logger.warning("AI Engine started without loaded ML model: %s", exc)
+    yield
+
+
+def _sanitize_non_finite(obj: Any) -> Any:
+    if isinstance(obj, float) and not math.isfinite(obj):
+        return str(obj)
+    if isinstance(obj, dict):
+        return {k: _sanitize_non_finite(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_sanitize_non_finite(item) for item in obj]
+    return obj
+
+
 def create_app() -> FastAPI:
     """Membuat dan mengonfigurasi instance aplikasi FastAPI."""
     application = FastAPI(
@@ -32,7 +67,15 @@ def create_app() -> FastAPI:
         docs_url="/docs",
         redoc_url="/redoc",
         openapi_url="/openapi.json",
+        lifespan=lifespan,
     )
+
+    @application.exception_handler(RequestValidationError)
+    async def validation_exception_handler(
+        _: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        safe_errors = jsonable_encoder(_sanitize_non_finite(exc.errors()))
+        return JSONResponse(status_code=422, content={"detail": safe_errors})
 
     # Izinkan akses dari frontend (Next.js :3000) dan backend (Express.js :5000)
     application.add_middleware(
@@ -66,6 +109,7 @@ def create_app() -> FastAPI:
         )
 
     application.include_router(health.router, prefix="/api")
+    application.include_router(opportunities.router, prefix="/api/opportunities")
 
     return application
 

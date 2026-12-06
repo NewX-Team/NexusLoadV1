@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   cancelCompanyShipment,
   fetchCompanyShipmentDetail,
@@ -211,6 +212,14 @@ export function ShipmentDetailModal({
 
           <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-zinc-200 pt-4 dark:border-zinc-800">
             <div className="flex flex-wrap gap-2">
+              {shipment.status === "open" && (
+                <Link
+                  href={`/dashboard/bookings?shipmentRequestId=${shipment.id}&tab=search`}
+                  className="rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-blue-700"
+                >
+                  Cari Trip
+                </Link>
+              )}
               {canModify && (
                 <>
                   <button

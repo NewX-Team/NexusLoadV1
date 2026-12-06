@@ -1,11 +1,15 @@
 const DEFAULT_AI_ENGINE_URL = "http://127.0.0.1:8000";
 const DEFAULT_TIMEOUT_MS = 5000;
+export const MAX_OPPORTUNITY_SCORE_BATCH_SIZE = 100;
 
 /**
  * Custom error untuk merepresentasikan kegagalan komunikasi ke AI Engine.
  */
 export class AiEngineError extends Error {
-  constructor(message, { statusCode = 502, code = "AI_ENGINE_ERROR", details = null } = {}) {
+  constructor(
+    message,
+    { statusCode = 502, code = "AI_ENGINE_ERROR", details = null } = {}
+  ) {
     super(message);
     this.name = "AiEngineError";
     this.statusCode = statusCode;
@@ -33,25 +37,36 @@ function getTimeoutMs() {
 }
 
 /**
- * Mengirim permintaan GET ke endpoint internal AI Engine dengan timeout dan error handling.
+ * Mengirim permintaan HTTP (GET/POST JSON) ke endpoint internal AI Engine dengan timeout dan error handling.
  * @param {string} path - Path endpoint pada AI Engine (contoh: "/api/health").
+ * @param {{ method?: "GET" | "POST", body?: unknown, baseUrl?: string }} [options]
  * @returns {Promise<{ statusCode: number, data: unknown }>}
  */
-export async function requestAiEngine(path) {
-  const baseUrl = getAiEngineBaseUrl();
+export async function requestAiEngine(path, options = {}) {
+  const baseUrl = (options.baseUrl || getAiEngineBaseUrl()).replace(/\/+$/, "");
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   const targetUrl = `${baseUrl}${normalizedPath}`;
   const timeoutMs = getTimeoutMs();
+  const method = options.method || "GET";
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
+  const headers = {
+    Accept: "application/json",
+  };
+
+  let bodyString;
+  if (options.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    bodyString = JSON.stringify(options.body);
+  }
+
   try {
     const response = await fetch(targetUrl, {
-      method: "GET",
-      headers: {
-        Accept: "application/json",
-      },
+      method,
+      headers,
+      body: bodyString,
       signal: controller.signal,
     });
 
@@ -70,7 +85,7 @@ export async function requestAiEngine(path) {
       throw new AiEngineError(
         `AI Engine responded with HTTP ${response.status}`,
         {
-          statusCode: 502,
+          statusCode: response.status === 503 ? 503 : 502,
           code: "AI_ENGINE_BAD_RESPONSE",
           details: {
             upstreamStatus: response.status,
@@ -132,4 +147,137 @@ export async function requestAiEngine(path) {
  */
 export async function checkAiEngineHealth() {
   return requestAiEngine("/api/health");
+}
+
+function validateScoreResponsePayload(data, sentIdsSet) {
+  if (
+    !data ||
+    typeof data !== "object" ||
+    data.success !== true ||
+    typeof data.model_version !== "string" ||
+    !data.model_version.trim() ||
+    !Array.isArray(data.candidates)
+  ) {
+    throw new AiEngineError(
+      "AI Engine opportunity score response has invalid contract structure",
+      {
+        statusCode: 502,
+        code: "AI_ENGINE_INVALID_CONTRACT",
+      }
+    );
+  }
+
+  const seenReturned = new Set();
+  for (const item of data.candidates) {
+    if (
+      !item ||
+      typeof item !== "object" ||
+      typeof item.candidate_id !== "string" ||
+      !sentIdsSet.has(item.candidate_id) ||
+      seenReturned.has(item.candidate_id) ||
+      typeof item.opportunity_suitability_score !== "number" ||
+      !Number.isFinite(item.opportunity_suitability_score) ||
+      item.opportunity_suitability_score < 0 ||
+      item.opportunity_suitability_score > 1
+    ) {
+      throw new AiEngineError(
+        "AI Engine returned invalid candidate score payload",
+        {
+          statusCode: 502,
+          code: "AI_ENGINE_INVALID_CONTRACT",
+        }
+      );
+    }
+    seenReturned.add(item.candidate_id);
+  }
+
+  if (seenReturned.size !== sentIdsSet.size) {
+    throw new AiEngineError(
+      "AI Engine did not return scores for all submitted candidates",
+      {
+        statusCode: 502,
+        code: "AI_ENGINE_INCOMPLETE_RESPONSE",
+      }
+    );
+  }
+}
+
+/**
+ * Mengirim kandidat backhaul ke FastAPI POST /api/opportunities/score.
+ * Melakukan chunking otomatis maksimal 100 kandidat per request, menggabungkan hasil,
+ * dan mengurutkan ulang peringkat global secara deterministik (score desc, candidate_id asc).
+ *
+ * @param {Array<Record<string, unknown>>} candidates
+ * @param {{ baseUrl?: string }} [options]
+ */
+export async function scoreBackhaulOpportunities(candidates, options = {}) {
+  if (!Array.isArray(candidates) || candidates.length === 0) {
+    return {
+      model_version: null,
+      model_type: null,
+      dataset_type: "synthetic",
+      scoring_semantics: "opportunity_suitability_score",
+      warnings: [],
+      candidates: [],
+    };
+  }
+
+  const mergedCandidates = [];
+  const mergedWarnings = [];
+  let modelVersion = null;
+  let modelType = null;
+  let datasetType = "synthetic";
+  let scoringSemantics = "opportunity_suitability_score";
+
+  for (let i = 0; i < candidates.length; i += MAX_OPPORTUNITY_SCORE_BATCH_SIZE) {
+    const batch = candidates.slice(i, i + MAX_OPPORTUNITY_SCORE_BATCH_SIZE);
+    const sentIds = new Set(batch.map((c) => c.candidate_id));
+
+    const { data } = await requestAiEngine("/api/opportunities/score", {
+      method: "POST",
+      body: { candidates: batch },
+      baseUrl: options.baseUrl,
+    });
+
+    validateScoreResponsePayload(data, sentIds);
+
+    modelVersion = data.model_version;
+    modelType = data.model_type || "RandomForestClassifier";
+    datasetType = data.dataset_type || "synthetic";
+    scoringSemantics = data.scoring_semantics || "opportunity_suitability_score";
+
+    if (Array.isArray(data.warnings)) {
+      mergedWarnings.push(...data.warnings);
+    }
+
+    for (const scored of data.candidates) {
+      mergedCandidates.push({
+        candidate_id: scored.candidate_id,
+        opportunity_suitability_score: scored.opportunity_suitability_score,
+        warnings: Array.isArray(scored.warnings) ? scored.warnings : [],
+      });
+    }
+  }
+
+  // Urutkan ulang secara deterministik di antara seluruh batch
+  mergedCandidates.sort((a, b) => {
+    if (b.opportunity_suitability_score !== a.opportunity_suitability_score) {
+      return b.opportunity_suitability_score - a.opportunity_suitability_score;
+    }
+    return a.candidate_id.localeCompare(b.candidate_id);
+  });
+
+  const rankedCandidates = mergedCandidates.map((item, idx) => ({
+    ...item,
+    rank: idx + 1,
+  }));
+
+  return {
+    model_version: modelVersion,
+    model_type: modelType,
+    dataset_type: datasetType,
+    scoring_semantics: scoringSemantics,
+    warnings: mergedWarnings,
+    candidates: rankedCandidates,
+  };
 }

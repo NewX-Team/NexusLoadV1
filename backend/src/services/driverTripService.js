@@ -10,6 +10,7 @@ import {
   serializeTripReport,
   TripError,
 } from "./tripService.js";
+import { insertCompanyNotifications } from "./bookingService.js";
 
 export const ALLOWED_REPORT_TYPES = [
   "departure",
@@ -267,6 +268,44 @@ export async function createDriverTripReport(
          WHERE id = $2`,
         [serverNow, tripId]
       );
+
+      // Sinkronisasi booking confirmed -> in_progress & shipment matched -> in_transit
+      const transitionedBookingsRes = await client.query(
+        `UPDATE bookings
+         SET status = 'in_progress'
+         WHERE trip_id = $1 AND status = 'confirmed'
+         RETURNING id, shipment_request_id, requester_company_id`,
+        [tripId]
+      );
+
+      if (transitionedBookingsRes.rowCount > 0) {
+        const shipmentIds = transitionedBookingsRes.rows.map(
+          (b) => b.shipment_request_id
+        );
+        await client.query(
+          `UPDATE shipment_requests
+           SET status = 'in_transit'
+           WHERE id = ANY($1::uuid[]) AND status = 'matched'`,
+          [shipmentIds]
+        );
+
+        for (const booking of transitionedBookingsRes.rows) {
+          await insertCompanyNotifications(
+            client,
+            booking.requester_company_id,
+            {
+              notificationType: "trip_departure",
+              title: "Pengiriman Mulai Berjalan (In Transit)",
+              message: `Trip untuk booking rute ${trip.origin_location} → ${trip.destination_location} telah memulai keberangkatan di ${trimmedLocation}.`,
+              metadata: {
+                booking_id: booking.id,
+                trip_id: tripId,
+                shipment_request_id: booking.shipment_request_id,
+              },
+            }
+          );
+        }
+      }
     } else if (
       normalizedType === "checkpoint" ||
       normalizedType === "incident"
@@ -311,6 +350,44 @@ export async function createDriverTripReport(
          WHERE id = $2`,
         [serverNow, tripId]
       );
+
+      // Sinkronisasi booking in_progress -> completed & shipment in_transit -> completed
+      const completedBookingsRes = await client.query(
+        `UPDATE bookings
+         SET status = 'completed'
+         WHERE trip_id = $1 AND status = 'in_progress'
+         RETURNING id, shipment_request_id, requester_company_id`,
+        [tripId]
+      );
+
+      if (completedBookingsRes.rowCount > 0) {
+        const shipmentIds = completedBookingsRes.rows.map(
+          (b) => b.shipment_request_id
+        );
+        await client.query(
+          `UPDATE shipment_requests
+           SET status = 'completed'
+           WHERE id = ANY($1::uuid[]) AND status = 'in_transit'`,
+          [shipmentIds]
+        );
+
+        for (const booking of completedBookingsRes.rows) {
+          await insertCompanyNotifications(
+            client,
+            booking.requester_company_id,
+            {
+              notificationType: "trip_arrival",
+              title: "Pengiriman Selesai (Completed)",
+              message: `Trip untuk booking rute ${trip.origin_location} → ${trip.destination_location} telah tiba di tujuan (${trimmedLocation}).`,
+              metadata: {
+                booking_id: booking.id,
+                trip_id: tripId,
+                shipment_request_id: booking.shipment_request_id,
+              },
+            }
+          );
+        }
+      }
     }
 
     if (photoFile && detectedImage) {
