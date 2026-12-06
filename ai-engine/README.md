@@ -92,8 +92,10 @@ Server akan berjalan di `http://localhost:8000`.
 | :--- | :--- | :--- |
 | `GET` | `/` | Informasi nama Nexus Load AI Engine dan status server |
 | `GET` | `/api/health` | Status kesehatan AI Engine serta status ketersediaan model (`model_loaded`) |
-| `POST` | `/api/opportunities/score` | Menilai dan mengurutkan 1–100 kandidat backhaul eligible menggunakan Random Forest V1 |
-| `GET` | `/api/opportunities/model-info` | Metadata model V1, daftar fitur, hyperparameter, dan metrik test |
+| `POST` | `/api/opportunities/score` | Menilai dan mengurutkan 1–100 kandidat backhaul eligible (default V1; opsional `?version=v2`) |
+| `POST` | `/api/opportunities/v2/score` | Menilai dan mengurutkan 1–100 kandidat backhaul menggunakan Nexus Opportunity Engine V2 |
+| `GET` | `/api/opportunities/model-info` | Metadata model (default V1; opsional `?version=v2`), daftar fitur, dan metrik test |
+| `GET` | `/api/opportunities/v2/model-info` | Metadata model V2 beserta `feature_observed_ranges` dan `slice_test_summary` |
 | `GET` | `/docs` | Dokumentasi API interaktif (Swagger UI) |
 | `GET` | `/redoc` | Dokumentasi API alternatif (ReDoc) |
 

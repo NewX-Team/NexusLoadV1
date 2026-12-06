@@ -1,0 +1,153 @@
+{
+  "model_name": "nexus_opportunity_engine_v2",
+  "model_version": "2.0.0",
+  "dataset_version": "2.0.0",
+  "recommended_model_type": "HistGradientBoostingClassifier",
+  "selected_family": "hist_gradient_boosting",
+  "target_column": "opportunity_suitability",
+  "output_score_name": "opportunity_suitability_score",
+  "score_disclaimer": "opportunity_suitability_score is a simulated backhaul suitability score learned from Synthetic Dataset V2 (14,000 eligible samples); NOT real booking probability and NOT profitability/margin.",
+  "feature_columns": [
+    "weight_utilization_ratio",
+    "volume_utilization_ratio",
+    "turnaround_time_hours",
+    "pickup_to_departure_buffer_hours",
+    "estimated_return_duration_hours",
+    "delivery_deadline_slack_hours",
+    "has_vehicle_preference",
+    "vehicle_inspection_status"
+  ],
+  "numeric_features": [
+    "weight_utilization_ratio",
+    "volume_utilization_ratio",
+    "turnaround_time_hours",
+    "pickup_to_departure_buffer_hours",
+    "estimated_return_duration_hours",
+    "delivery_deadline_slack_hours",
+    "has_vehicle_preference"
+  ],
+  "categorical_features": [
+    "vehicle_inspection_status"
+  ],
+  "feature_observed_ranges": {
+    "weight_utilization_ratio": {
+      "min": 0.010017,
+      "max": 0.999812,
+      "p1": 0.016063,
+      "p99": 0.990871
+    },
+    "volume_utilization_ratio": {
+      "min": 0.01,
+      "max": 1.0,
+      "p1": 0.042305,
+      "p99": 1.0
+    },
+    "turnaround_time_hours": {
+      "min": 1.0,
+      "max": 36.0,
+      "p1": 2.0,
+      "p99": 35.316667
+    },
+    "pickup_to_departure_buffer_hours": {
+      "min": 0.5,
+      "max": 12.0,
+      "p1": 0.566667,
+      "p99": 11.7
+    },
+    "estimated_return_duration_hours": {
+      "min": 1.55,
+      "max": 59.95,
+      "p1": 2.016,
+      "p99": 54.816667
+    },
+    "delivery_deadline_slack_hours": {
+      "min": 0.0,
+      "max": 72.0,
+      "p1": 0.15,
+      "p99": 69.100667
+    },
+    "has_vehicle_preference": {
+      "min": 0.0,
+      "max": 1.0,
+      "p1": 0.0,
+      "p99": 1.0
+    }
+  },
+  "categorical_observed_values": {
+    "vehicle_inspection_status": [
+      "fit",
+      "needs_attention",
+      "unknown"
+    ]
+  },
+  "selected_hyperparameters": {
+    "max_depth": 4,
+    "learning_rate": 0.05,
+    "min_samples_leaf": 40,
+    "max_iter": 300,
+    "random_state": 20261206
+  },
+  "thresholds": {
+    "default_operational_threshold": 0.5,
+    "validation_f1_optimal_threshold": 0.37
+  },
+  "splits": {
+    "train_rows": 9809,
+    "validation_rows": 2088,
+    "test_rows": 2103,
+    "train_plus_validation_rows": 11897,
+    "group_column": "scenario_group_id"
+  },
+  "artifacts": {
+    "recommended_model_file": "opportunity_model_v2.joblib",
+    "logistic_regression_file": "logistic_regression_v2.joblib",
+    "random_forest_file": "random_forest_v2.joblib",
+    "hist_gradient_boosting_file": "hist_gradient_boosting_v2.joblib"
+  },
+  "test_summary": {
+    "roc_auc": 0.8332,
+    "pr_auc": 0.8249,
+    "f1_score_at_0_5": 0.7842,
+    "precision_at_3_relevant_groups": 0.6705,
+    "ndcg_at_3": 0.8893,
+    "brier_score": 0.1652,
+    "log_loss": 0.5017
+  },
+  "slice_test_summary": {
+    "ultra_low_fill": {
+      "row_count": 438,
+      "pr_auc": 0.6235,
+      "roc_auc": 0.8059,
+      "ndcg_at_3": 0.9569,
+      "f1_score": 0.5506
+    },
+    "long_haul_20h": {
+      "row_count": 576,
+      "pr_auc": 0.8162,
+      "roc_auc": 0.8246,
+      "ndcg_at_3": 0.8811,
+      "f1_score": 0.758
+    },
+    "near_full": {
+      "row_count": 513,
+      "pr_auc": 0.8023,
+      "roc_auc": 0.8064,
+      "ndcg_at_3": 0.9774,
+      "f1_score": 0.7908
+    },
+    "long_turnaround_14h": {
+      "row_count": 661,
+      "pr_auc": 0.7428,
+      "roc_auc": 0.8116,
+      "ndcg_at_3": 0.964,
+      "f1_score": 0.7109
+    },
+    "special_heavy": {
+      "row_count": 242,
+      "pr_auc": 0.7808,
+      "roc_auc": 0.817,
+      "ndcg_at_3": 0.8639,
+      "f1_score": 0.7397
+    }
+  }
+}

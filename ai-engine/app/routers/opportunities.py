@@ -1,4 +1,6 @@
-from fastapi import APIRouter, HTTPException, status
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException, Query, status
 
 from app.schemas.opportunity import (
     OpportunityModelInfoResponse,
@@ -7,25 +9,23 @@ from app.schemas.opportunity import (
 )
 from app.services.opportunity_scoring_service import (
     ModelNotLoadedError,
+    OpportunityScoringService,
     scoring_service,
+    scoring_service_v2,
 )
 
 router = APIRouter(tags=["Opportunities"])
 
 
-@router.post(
-    "/score",
-    response_model=OpportunityScoreResponse,
-    summary="Score & Rank Eligible Backhaul Candidates",
-    description=(
-        "Menilai dan mengurutkan kandidat backhaul yang sudah lolos aturan eligibility "
-        "menggunakan model Random Forest V1 lokal. Mengembalikan opportunity_suitability_score "
-        "pada rentang [0, 1] (skor kesesuaian simulasi, bukan probabilitas booking nyata)."
-    ),
-)
-def score_opportunities(payload: OpportunityScoreRequest) -> OpportunityScoreResponse:
+def _resolve_service(version: Literal["v1", "v2"]) -> OpportunityScoringService:
+    return scoring_service_v2 if version == "v2" else scoring_service
+
+
+def _score_with_service(
+    service: OpportunityScoringService, payload: OpportunityScoreRequest
+) -> OpportunityScoreResponse:
     try:
-        result = scoring_service.score_candidates(payload.candidates)
+        result = service.score_candidates(payload.candidates)
     except ModelNotLoadedError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -38,18 +38,11 @@ def score_opportunities(payload: OpportunityScoreRequest) -> OpportunityScoreRes
     return OpportunityScoreResponse(success=True, **result)
 
 
-@router.get(
-    "/model-info",
-    response_model=OpportunityModelInfoResponse,
-    summary="Opportunity Engine Model Metadata",
-    description=(
-        "Mengembalikan metadata model V1 yang sedang dimuat, daftar fitur, "
-        "hyperparameter terpilih, serta metrik evaluasi pada dataset sintetis."
-    ),
-)
-def get_model_info() -> OpportunityModelInfoResponse:
+def _model_info_with_service(
+    service: OpportunityScoringService,
+) -> OpportunityModelInfoResponse:
     try:
-        info = scoring_service.get_model_info()
+        info = service.get_model_info()
     except ModelNotLoadedError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -60,3 +53,68 @@ def get_model_info() -> OpportunityModelInfoResponse:
         ) from exc
 
     return OpportunityModelInfoResponse(success=True, **info)
+
+
+@router.post(
+    "/score",
+    response_model=OpportunityScoreResponse,
+    summary="Score & Rank Eligible Backhaul Candidates",
+    description=(
+        "Menilai dan mengurutkan kandidat backhaul yang sudah lolos aturan eligibility "
+        "menggunakan model lokal Nexus Opportunity Engine (default 'v1', opsional ?version=v2). "
+        "Mengembalikan opportunity_suitability_score pada rentang [0, 1] "
+        "(skor kesesuaian simulasi, bukan probabilitas booking nyata)."
+    ),
+)
+def score_opportunities(
+    payload: OpportunityScoreRequest,
+    version: Literal["v1", "v2"] = Query(
+        default="v1",
+        description="Versi model Nexus Opportunity Engine yang digunakan ('v1' default atau 'v2').",
+    ),
+) -> OpportunityScoreResponse:
+    return _score_with_service(_resolve_service(version), payload)
+
+
+@router.post(
+    "/v2/score",
+    response_model=OpportunityScoreResponse,
+    summary="Score & Rank Eligible Backhaul Candidates (V2)",
+    description=(
+        "Endpoint khusus Nexus Opportunity Engine V2 (dataset V2 dengan rentang fitur "
+        "diperluas & OOD warnings berbasis metadata). Tetap mempertahankan kontrak 8 fitur."
+    ),
+)
+def score_opportunities_v2(payload: OpportunityScoreRequest) -> OpportunityScoreResponse:
+    return _score_with_service(scoring_service_v2, payload)
+
+
+@router.get(
+    "/model-info",
+    response_model=OpportunityModelInfoResponse,
+    summary="Opportunity Engine Model Metadata",
+    description=(
+        "Mengembalikan metadata model yang sedang dimuat (default 'v1', opsional ?version=v2), "
+        "daftar fitur, hyperparameter terpilih, serta metrik evaluasi pada dataset sintetis."
+    ),
+)
+def get_model_info(
+    version: Literal["v1", "v2"] = Query(
+        default="v1",
+        description="Versi model Nexus Opportunity Engine yang diperiksa ('v1' default atau 'v2').",
+    ),
+) -> OpportunityModelInfoResponse:
+    return _model_info_with_service(_resolve_service(version))
+
+
+@router.get(
+    "/v2/model-info",
+    response_model=OpportunityModelInfoResponse,
+    summary="Opportunity Engine V2 Model Metadata",
+    description=(
+        "Mengembalikan metadata model V2, termasuk feature_observed_ranges, slice metrics, "
+        "hyperparameter terpilih, serta metrik evaluasi pada dataset sintetis V2."
+    ),
+)
+def get_model_info_v2() -> OpportunityModelInfoResponse:
+    return _model_info_with_service(scoring_service_v2)

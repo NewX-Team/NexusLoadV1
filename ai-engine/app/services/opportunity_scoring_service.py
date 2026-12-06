@@ -31,9 +31,14 @@ class ModelNotLoadedError(RuntimeError):
 class OpportunityScoringService:
     """Service responsible for loading model artifacts once and performing batch scoring."""
 
-    def __init__(self, models_dir: Optional[Path] = None) -> None:
+    def __init__(
+        self,
+        models_dir: Optional[Path] = None,
+        metadata_filename: str = "model_metadata_v1.json",
+    ) -> None:
         default_models_dir = Path(__file__).resolve().parent.parent.parent / "models"
         self._models_dir: Path = models_dir or default_models_dir
+        self._metadata_filename: str = metadata_filename
         self._pipeline: Optional[Pipeline] = None
         self._metadata: Optional[Dict[str, Any]] = None
         self._load_error: Optional[str] = None
@@ -59,9 +64,9 @@ class OpportunityScoringService:
         self._metadata = None
         self._load_error = None
 
-        metadata_path = self._models_dir / "model_metadata_v1.json"
+        metadata_path = self._models_dir / self._metadata_filename
         if not metadata_path.is_file():
-            self._load_error = "Model metadata file not found"
+            self._load_error = f"Model metadata file '{self._metadata_filename}' not found"
             raise ModelNotLoadedError(self._load_error)
 
         try:
@@ -72,12 +77,15 @@ class OpportunityScoringService:
             raise ModelNotLoadedError(self._load_error) from exc
 
         feature_columns = metadata.get("feature_columns")
-        primary_filename = metadata.get("artifacts", {}).get("primary_model")
+        artifacts_cfg = metadata.get("artifacts", {})
+        primary_filename = artifacts_cfg.get("primary_model") or artifacts_cfg.get(
+            "recommended_model_file"
+        )
         if not isinstance(feature_columns, list) or not feature_columns:
             self._load_error = "Model metadata is missing valid feature_columns"
             raise ModelNotLoadedError(self._load_error)
         if not isinstance(primary_filename, str) or not primary_filename.strip():
-            self._load_error = "Model metadata is missing artifacts.primary_model"
+            self._load_error = "Model metadata is missing model artifact filename"
             raise ModelNotLoadedError(self._load_error)
 
         model_path = self._models_dir / primary_filename
@@ -113,8 +121,54 @@ class OpportunityScoringService:
             self._metadata.get("recommended_model_type", "RandomForestClassifier")
         )
 
-        test_summary = self._metadata.get("test_summary", {}).get(
-            "recommended_default_threshold", {}
+        raw_hyper = self._metadata.get("selected_hyperparameters", {})
+        hyperparameters = (
+            dict(raw_hyper["recommended"])
+            if isinstance(raw_hyper.get("recommended"), dict)
+            else dict(raw_hyper)
+        )
+
+        thresholds_cfg = self._metadata.get("thresholds", {})
+        default_threshold = thresholds_cfg.get(
+            "default", thresholds_cfg.get("default_operational_threshold", 0.5)
+        )
+
+        raw_test_summary = self._metadata.get("test_summary", {})
+        if isinstance(raw_test_summary.get("recommended_default_threshold"), dict):
+            test_summary = raw_test_summary["recommended_default_threshold"]
+        else:
+            test_summary = raw_test_summary
+
+        metric_keys = (
+            "roc_auc",
+            "pr_auc",
+            "accuracy",
+            "balanced_accuracy",
+            "precision",
+            "recall",
+            "f1_score",
+            "f1_score_at_0_5",
+            "precision_at_3_relevant_groups",
+            "ndcg_at_3",
+            "log_loss",
+            "brier_score",
+            "ranking",
+        )
+        training_metrics: Dict[str, Any] = {
+            "splits": self._metadata.get("splits", {}),
+            "default_threshold": default_threshold,
+            "test_default_threshold": {
+                k: v for k, v in test_summary.items() if k in metric_keys
+            },
+        }
+        if isinstance(self._metadata.get("slice_test_summary"), dict):
+            training_metrics["slice_test_summary"] = self._metadata["slice_test_summary"]
+        if isinstance(self._metadata.get("feature_observed_ranges"), dict):
+            training_metrics["feature_observed_ranges"] = self._metadata["feature_observed_ranges"]
+
+        disclaimer = self._metadata.get("score_disclaimer") or (
+            "Model dilatih pada dataset sintetis untuk eksperimen backhaul. "
+            "Skor output adalah opportunity_suitability_score (bukan probabilitas transaksi nyata)."
         )
 
         return {
@@ -128,47 +182,52 @@ class OpportunityScoringService:
                 "output_score_name", "opportunity_suitability_score"
             ),
             "feature_columns": list(self._metadata["feature_columns"]),
-            "hyperparameters": dict(
-                self._metadata.get("selected_hyperparameters", {}).get("recommended", {})
-            ),
-            "training_metrics": {
-                "splits": self._metadata.get("splits", {}),
-                "default_threshold": self._metadata.get("thresholds", {}).get("default", 0.5),
-                "test_default_threshold": {
-                    k: v
-                    for k, v in test_summary.items()
-                    if k
-                    in (
-                        "roc_auc",
-                        "pr_auc",
-                        "accuracy",
-                        "balanced_accuracy",
-                        "precision",
-                        "recall",
-                        "f1_score",
-                        "log_loss",
-                        "brier_score",
-                        "ranking",
-                    )
-                },
-            },
-            "disclaimer": (
-                "Model V1 dilatih pada dataset sintetis untuk eksperimen awal. "
-                "Skor output adalah opportunity_suitability_score (bukan probabilitas transaksi nyata)."
-            ),
+            "hyperparameters": hyperparameters,
+            "training_metrics": training_metrics,
+            "disclaimer": disclaimer,
         }
+
+    def _get_observed_ranges(self) -> Dict[str, Tuple[float, float]]:
+        meta_ranges = (
+            self._metadata.get("feature_observed_ranges")
+            if isinstance(self._metadata, dict)
+            else None
+        )
+        if isinstance(meta_ranges, dict) and meta_ranges:
+            parsed: Dict[str, Tuple[float, float]] = {}
+            for field_name, bounds in meta_ranges.items():
+                if isinstance(bounds, dict) and "min" in bounds and "max" in bounds:
+                    parsed[field_name] = (float(bounds["min"]), float(bounds["max"]))
+                elif isinstance(bounds, (list, tuple)) and len(bounds) == 2:
+                    parsed[field_name] = (float(bounds[0]), float(bounds[1]))
+            if parsed:
+                return parsed
+        return TRAINING_OBSERVED_RANGES
+
+    def _get_known_inspection_categories(self) -> Tuple[str, ...]:
+        cat_map = (
+            self._metadata.get("categorical_observed_values")
+            if isinstance(self._metadata, dict)
+            else None
+        )
+        if isinstance(cat_map, dict):
+            cats = cat_map.get("vehicle_inspection_status")
+            if isinstance(cats, (list, tuple)) and cats:
+                return tuple(str(x) for x in cats)
+        return ELIGIBLE_INSPECTION_CATEGORIES
 
     def _collect_candidate_warnings(
         self, candidate: OpportunityCandidateInput
     ) -> List[str]:
         warnings: List[str] = []
-        if candidate.vehicle_inspection_status not in ELIGIBLE_INSPECTION_CATEGORIES:
+        known_categories = self._get_known_inspection_categories()
+        if candidate.vehicle_inspection_status not in known_categories:
             warnings.append(
                 f"Unknown vehicle_inspection_status '{candidate.vehicle_inspection_status}'; "
                 "handled via OneHotEncoder(handle_unknown='ignore')."
             )
 
-        for field_name, (low, high) in TRAINING_OBSERVED_RANGES.items():
+        for field_name, (low, high) in self._get_observed_ranges().items():
             val = float(getattr(candidate, field_name))
             if val < low or val > high:
                 warnings.append(
@@ -235,4 +294,5 @@ class OpportunityScoringService:
         }
 
 
-scoring_service = OpportunityScoringService()
+scoring_service = OpportunityScoringService(metadata_filename="model_metadata_v1.json")
+scoring_service_v2 = OpportunityScoringService(metadata_filename="model_metadata_v2.json")

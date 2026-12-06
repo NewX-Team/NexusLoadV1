@@ -1,0 +1,165 @@
+{
+  "dataset_version": "2.0.0",
+  "master_seed": 20261206,
+  "ineligible_seed": 20261207,
+  "simulation_disclaimer": "Synthetic dataset V2 generated locally for expanded coverage & backhaul ranking experiments. Target 'opportunity_suitability' is a simulated latent-utility label (NOT real booking probability and NOT profitability/financial margin). Proportions across regimes reflect scenario coverage, not real-world frequencies.",
+  "point_in_time_policy": "V2 maintains strict pre-arrival regime: first_trip_status in ['scheduled', 'in_transit'], prediction_as_of_at < estimated_first_trip_arrival_at (first_trip_planned_arrival_at).",
+  "return_duration_proxy_note": "estimated_return_duration_hours uses Trip 1 planned duration as a V2 pre-arrival proxy across short, provincial, long_haul, and cross_island corridors (1.5h to 60h).",
+  "actual_app_enums": {
+    "trips_status": [
+      "draft",
+      "scheduled",
+      "in_transit",
+      "completed",
+      "cancelled"
+    ],
+    "eligible_first_trip_status": [
+      "scheduled",
+      "in_transit"
+    ],
+    "shipment_requests_status": [
+      "draft",
+      "open",
+      "matched",
+      "in_transit",
+      "completed",
+      "cancelled"
+    ],
+    "eligible_shipment_status": "open",
+    "vehicles_status": [
+      "active",
+      "in_maintenance",
+      "inactive",
+      "retired"
+    ],
+    "eligible_vehicle_status": "active",
+    "vehicles_inspection_status": [
+      "unknown",
+      "fit",
+      "needs_attention",
+      "not_roadworthy"
+    ],
+    "eligible_inspection_status": [
+      "fit",
+      "unknown",
+      "needs_attention"
+    ],
+    "regular_vehicle_types": [
+      "Pickup",
+      "CDE",
+      "CDD Box",
+      "Fuso",
+      "Wingbox",
+      "Tronton",
+      "Reefer"
+    ],
+    "special_vehicle_types": [
+      "Trailer 40ft",
+      "Special Heavy Carrier"
+    ],
+    "preset_cargo_types": [
+      "General Cargo",
+      "Food & Beverage",
+      "Frozen Goods",
+      "Electronics",
+      "Construction Materials",
+      "Industrial Goods",
+      "Others"
+    ]
+  },
+  "eligibility_thresholds": {
+    "min_turnaround_time_hours": 1.0,
+    "min_pickup_lead_time_hours": 0.0,
+    "min_pickup_to_departure_buffer_hours": 0.5,
+    "min_delivery_deadline_slack_hours": 0.0,
+    "max_weight_utilization_ratio": 1.0,
+    "max_volume_utilization_ratio": 1.0
+  },
+  "ml_feature_columns": [
+    "weight_utilization_ratio",
+    "volume_utilization_ratio",
+    "turnaround_time_hours",
+    "pickup_to_departure_buffer_hours",
+    "estimated_return_duration_hours",
+    "delivery_deadline_slack_hours",
+    "has_vehicle_preference",
+    "vehicle_inspection_status"
+  ],
+  "excluded_from_ml_features": {
+    "identifiers_and_metadata": [
+      "scenario_group_id",
+      "trip_group_id",
+      "shipment_group_id",
+      "split",
+      "prediction_as_of_at",
+      "fleet_tier",
+      "corridor_tier"
+    ],
+    "raw_timestamps": [
+      "first_trip_planned_departure_at",
+      "first_trip_planned_arrival_at",
+      "estimated_first_trip_arrival_at",
+      "pickup_scheduled_at",
+      "estimated_return_departure_at",
+      "estimated_return_arrival_at",
+      "delivery_deadline_at"
+    ],
+    "constant_1_hard_constraints_in_eligible": [
+      "vehicle_type_compatibility",
+      "cargo_compatibility"
+    ],
+    "collinear_time_components_kept_for_audit": [
+      "pickup_lead_time_hours"
+    ]
+  },
+  "target_column": "opportunity_suitability",
+  "eligible_summary": {
+    "total_rows": 14000,
+    "total_groups": 3482,
+    "positives": 7220,
+    "negatives": 6780,
+    "positive_rate": 0.5157,
+    "splits": {
+      "train": {
+        "groups": 2438,
+        "rows": 9809,
+        "positives": 5050,
+        "negatives": 4759,
+        "row_share": 0.7006,
+        "positive_rate": 0.5148
+      },
+      "validation": {
+        "groups": 522,
+        "rows": 2088,
+        "positives": 1070,
+        "negatives": 1018,
+        "row_share": 0.1491,
+        "positive_rate": 0.5125
+      },
+      "test": {
+        "groups": 522,
+        "rows": 2103,
+        "positives": 1100,
+        "negatives": 1003,
+        "row_share": 0.1502,
+        "positive_rate": 0.5231
+      }
+    }
+  },
+  "ineligible_summary": {
+    "total_rows": 1500,
+    "reason_counts": {
+      "WEIGHT_OVERLOAD": 137,
+      "VOLUME_OVERLOAD": 137,
+      "ROUTE_MISMATCH": 137,
+      "PICKUP_BEFORE_FIRST_TRIP_ARRIVAL": 137,
+      "PICKUP_AFTER_OR_TOO_CLOSE_TO_RETURN_DEPARTURE": 136,
+      "INSUFFICIENT_TURNAROUND_TIME": 136,
+      "DEADLINE_EXCEEDED": 136,
+      "VEHICLE_NOT_ACTIVE": 136,
+      "VEHICLE_NOT_ROADWORTHY": 136,
+      "VEHICLE_TYPE_MISMATCH": 136,
+      "CARGO_NOT_ALLOWED": 136
+    }
+  }
+}

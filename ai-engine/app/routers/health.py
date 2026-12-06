@@ -1,10 +1,10 @@
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from app.services.opportunity_scoring_service import scoring_service
+from app.services.opportunity_scoring_service import scoring_service, scoring_service_v2
 
 router = APIRouter(tags=["Health"])
 
@@ -21,15 +21,19 @@ class HealthResponse(BaseModel):
     timestamp: str = Field(description="Waktu server saat pengecekan dalam format UTC ISO-8601")
     model_loaded: bool = Field(
         default=False,
-        description="Apakah artefak model ML Nexus Opportunity Engine berhasil dimuat.",
+        description="Apakah artefak model ML Nexus Opportunity Engine V1 berhasil dimuat.",
     )
     model_status: str = Field(
         default="unavailable",
-        description="Status ketersediaan model ('loaded' atau 'unavailable').",
+        description="Status ketersediaan model V1 ('loaded' atau 'unavailable').",
     )
     model_error: Optional[str] = Field(
         default=None,
-        description="Pesan error jika artefak model gagal dimuat.",
+        description="Pesan error jika artefak model V1 gagal dimuat.",
+    )
+    models: Dict[str, Dict[str, Any]] = Field(
+        default_factory=dict,
+        description="Status ketersediaan masing-masing versi model ('v1' dan 'v2').",
     )
 
 
@@ -37,11 +41,12 @@ class HealthResponse(BaseModel):
     "/health",
     response_model=HealthResponse,
     summary="Health Check AI Engine",
-    description="Memeriksa apakah layanan Nexus Load AI Engine dan artefak model berjalan dengan normal.",
+    description="Memeriksa apakah layanan Nexus Load AI Engine dan artefak model V1/V2 berjalan dengan normal.",
 )
 def get_health_status() -> HealthResponse:
-    """Mengembalikan status kesehatan AI Engine dan status ketersediaan model."""
+    """Mengembalikan status kesehatan AI Engine dan status ketersediaan model V1 serta V2."""
     is_loaded = scoring_service.is_loaded
+    is_loaded_v2 = scoring_service_v2.is_loaded
     return HealthResponse(
         status="healthy",
         service="Nexus Load AI Engine",
@@ -50,4 +55,16 @@ def get_health_status() -> HealthResponse:
         model_loaded=is_loaded,
         model_status="loaded" if is_loaded else "unavailable",
         model_error=None if is_loaded else scoring_service.load_error,
+        models={
+            "v1": {
+                "loaded": is_loaded,
+                "status": "loaded" if is_loaded else "unavailable",
+                "error": None if is_loaded else scoring_service.load_error,
+            },
+            "v2": {
+                "loaded": is_loaded_v2,
+                "status": "loaded" if is_loaded_v2 else "unavailable",
+                "error": None if is_loaded_v2 else scoring_service_v2.load_error,
+            },
+        },
     )

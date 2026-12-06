@@ -25,3 +25,23 @@ Dari dalam direktori `ai-engine/`:
 .venv/bin/python3 scripts/train_opportunity_model.py
 .venv/bin/python3 scripts/smoke_test_model.py
 ```
+
+---
+
+# Nexus Opportunity Engine — Model Artifacts V2
+
+Artefak model V2 disimpan berdampingan dengan V1 tanpa menimpa file V1:
+
+- `opportunity_model_v2.joblib` — Pipeline pemenang seleksi Validation V2 (`HistGradientBoostingClassifier`, `max_depth=4`, `learning_rate=0.05`, `min_samples_leaf=40`, `max_iter=300`).
+- `logistic_regression_v2.joblib` — Pipeline terbaik `LogisticRegression` V2 (termasuk opsi `SplineTransformer` non-linear).
+- `random_forest_v2.joblib` — Pipeline terbaik `RandomForestClassifier` V2.
+- `hist_gradient_boosting_v2.joblib` — Pipeline terbaik `HistGradientBoostingClassifier` V2.
+- `model_metadata_v2.json` — Metadata model V2 (`model_version: "2.0.0"`, `dataset_version: "2.0.0"`), `feature_observed_ranges`, `categorical_observed_values` (untuk deteksi OOD dinamis berbasis metadata), `test_summary`, dan `slice_test_summary`.
+- `training_metrics_v2.json` — Hasil sweep Validation, evaluasi Dummy/LR/RF/HGB pada Test, serta evaluasi 4+ irisan operasional (`ultra_low_fill`, `long_haul_20h`, `near_full`, `long_turnaround_14h`, `special_heavy`).
+- `feature_importance_v2.json` — *Permutation Importance* berbasis PR-AUC pada Validation untuk masing-masing keluarga model serta *Gini Importance* RF.
+
+Menjalankan ulang training V2:
+
+```bash
+.venv/bin/python3 scripts/train_opportunity_model_v2.py
+```

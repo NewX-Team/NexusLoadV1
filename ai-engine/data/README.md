@@ -44,3 +44,32 @@ python3 scripts/validate_synthetic_dataset.py
 - **Proksi Durasi Balik V1**: `estimated_return_duration_hours` menggunakan rencana durasi Trip 1 (`planned_arrival_at - planned_departure_at`) sebagai proksi koridor terbalik, bukan estimasi lalu lintas live.
 - **Point-in-Time Audit**: V1 menerapkan rezim prediksi **pre-arrival** (`first_trip_status` dalam `['scheduled', 'in_transit']`), sehingga metadata `prediction_as_of_at` selalu lebih awal daripada `estimated_first_trip_arrival_at` (`first_trip_planned_arrival_at`) dan tidak mencampur skenario post-arrival (`completed`).
 - **Pemisahan Fitur & Multikolinearitas**: Identifier (`scenario_group_id`, `trip_group_id`, `shipment_group_id`), raw timestamp (`*_at`), kolom konstan hasil hard constraint (`vehicle_type_compatibility`, `cargo_compatibility`), serta `pickup_lead_time_hours` (yang membentuk kolinearitas eksak `turnaround_time_hours = pickup_lead_time_hours + pickup_to_departure_buffer_hours`) tetap disimpan di CSV untuk audit, namun **tidak** dimasukkan ke daftar `ml_feature_columns` (8 fitur final).
+
+---
+
+# Nexus Opportunity Engine — Synthetic Dataset Documentation (V2)
+
+Dataset V2 dibangun berdampingan dengan V1 (`opportunity_eligible_v2.csv`, `opportunity_ineligible_v2.csv`, `dataset_metadata_v2.json`) tanpa menimpa artefak V1.
+
+## Ringkasan Peningkatan V2
+
+1. **Skala & Cakupan**: **14.000 baris eligible** (3.482 `scenario_group_id`, split grup 70/15/15 bebas leakage) + **1.500 baris ineligible** (`ALL V2 VALIDATIONS PASSED`).
+2. **Pemisahan Profil Armada**: Tier `regular` vs `special_heavy` (hingga `95.000 kg` / `110 m³`), tetap mempertahankan 8 fitur input ML yang sama dengan V1.
+3. **Rentang Operasional Diperluas (Mengatasi OOD V1)**:
+   - Utilisasi berat & volume: `0.01 – 1.00` (mencakup muatan ultra-ringan hingga nyaris penuh).
+   - Durasi koridor balik: `~1.5 – 60.0 jam` (intra-kota, antar-kota, lintas pulau).
+   - Turnaround kontinu: `1.0 – 36.0 jam`; pickup buffer kontinu: `0.5 – 12.0 jam`; deadline slack: `0.0 – 72.0 jam`.
+4. **Mekanisme Label Non-Linear (Inverted-U + Interaksi)**:
+   - Utilisasi membentuk kurva U-terbalik (puncak sekitar ~0.68–0.75, penalti ultra-low fill `<0.15` dan near-full squeeze `>0.86`).
+   - Turnaround membentuk kurva U-terbalik (penalti turnaround sangat pendek `1–2.5h` dan penalti idle `>=14h`).
+   - Evaluasi *deadline slack* memperhitungkan nilai absolut maupun rasio relatif terhadap durasi perjalanan balik.
+   - `opportunity_suitability` tetap merupakan **label kesesuaian sintetis** (bukan profitabilitas/margin dan bukan probabilitas booking nyata).
+
+## Cara Menjalankan Generator & Validator V2
+
+Dari dalam folder `ai-engine/`:
+
+```bash
+.venv/bin/python3 scripts/generate_synthetic_dataset_v2.py
+.venv/bin/python3 scripts/validate_synthetic_dataset_v2.py
+```
