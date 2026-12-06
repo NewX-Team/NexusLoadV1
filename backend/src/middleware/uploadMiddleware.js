@@ -10,34 +10,42 @@ const upload = multer({
 });
 
 /**
- * Middleware upload satu file dokumen dengan penanganan error ukuran/multipart yang bersih.
+ * Middleware factory untuk upload satu file dengan penanganan error ukuran/multipart yang bersih.
  */
-export function uploadSingleCompanyDocument(req, res, next) {
-  upload.single("file")(req, res, (error) => {
-    if (!error) {
-      return next();
-    }
+function createSingleFileUploadMiddleware(fieldName) {
+  return (req, res, next) => {
+    upload.single(fieldName)(req, res, (error) => {
+      if (!error) {
+        return next();
+      }
 
-    if (error instanceof multer.MulterError) {
-      if (error.code === "LIMIT_FILE_SIZE") {
-        return res.status(413).json({
+      if (error instanceof multer.MulterError) {
+        if (error.code === "LIMIT_FILE_SIZE") {
+          return res.status(413).json({
+            success: false,
+            message: "Uploaded file size exceeds the 10 MB limit",
+            error: { code: "FILE_TOO_LARGE" },
+          });
+        }
+
+        return res.status(400).json({
           success: false,
-          message: "Document file size exceeds the 10 MB limit",
-          error: { code: "FILE_TOO_LARGE" },
+          message: `File upload error: ${error.message}`,
+          error: { code: "INVALID_UPLOAD_REQUEST" },
         });
       }
 
       return res.status(400).json({
         success: false,
-        message: `File upload error: ${error.message}`,
-        error: { code: "INVALID_UPLOAD_REQUEST" },
+        message: "Failed to process uploaded file",
+        error: { code: "UPLOAD_PROCESSING_ERROR" },
       });
-    }
-
-    return res.status(400).json({
-      success: false,
-      message: "Failed to process uploaded document",
-      error: { code: "UPLOAD_PROCESSING_ERROR" },
     });
-  });
+  };
 }
+
+export const uploadSingleCompanyDocument =
+  createSingleFileUploadMiddleware("file");
+
+export const uploadOptionalTripReportPhoto =
+  createSingleFileUploadMiddleware("photo");

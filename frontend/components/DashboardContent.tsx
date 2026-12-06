@@ -11,6 +11,7 @@ import {
 } from "@/lib/api/auth";
 import { formatLicenseTypeLabel } from "@/lib/api/drivers";
 import { CompanyVerificationSection } from "@/components/CompanyVerificationSection";
+import { CompanyShipmentSummarySection } from "@/components/CompanyShipmentSummarySection";
 
 type DashboardState =
   | { status: "loading" }
@@ -265,6 +266,18 @@ export function DashboardContent() {
                       Kelola Driver
                     </Link>
                   )}
+                  <Link
+                    href="/dashboard/trips"
+                    className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300"
+                  >
+                    Kelola Perjalanan
+                  </Link>
+                  <Link
+                    href="/dashboard/shipments"
+                    className="rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300"
+                  >
+                    Permintaan Pengiriman
+                  </Link>
                   <span
                     className={`rounded-full px-3 py-1 font-mono text-xs font-medium ${
                       company_membership.verification_status === "verified"
@@ -375,12 +388,15 @@ export function DashboardContent() {
         {user.account_type === "company" &&
           company_membership &&
           profile_status !== "company_profile_incomplete" && (
-            <CompanyVerificationSection
-              verificationStatus={company_membership.verification_status}
-              onVerificationUpdated={() => {
-                void handleRetry();
-              }}
-            />
+            <>
+              <CompanyVerificationSection
+                verificationStatus={company_membership.verification_status}
+                onVerificationUpdated={() => {
+                  void handleRetry();
+                }}
+              />
+              <CompanyShipmentSummarySection />
+            </>
           )}
 
         {user.account_type === "driver" && (
@@ -451,17 +467,22 @@ export function DashboardContent() {
             </section>
 
             <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-              <h2 className="text-lg font-semibold text-zinc-950 dark:text-zinc-50">
-                Daftar Perjalanan yang Ditugaskan
-              </h2>
-              <div className="mt-4 rounded-xl border border-dashed border-zinc-200 p-6 text-center dark:border-zinc-800">
-                <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
-                  Belum ada perjalanan yang ditugaskan.
-                </p>
-                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-                  Fitur penugasan perjalanan (Trip Management) belum tersedia pada
-                  tahap ini dan akan ditambahkan pada pengembangan berikutnya.
-                </p>
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h2 className="text-lg font-semibold text-zinc-950 dark:text-zinc-50">
+                    Daftar Perjalanan yang Ditugaskan
+                  </h2>
+                  <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+                    Lihat jadwal tugas perjalanan dari perusahaan serta kirim
+                    laporan keberangkatan, checkpoint, insiden, dan kedatangan.
+                  </p>
+                </div>
+                <Link
+                  href="/dashboard/my-trips"
+                  className="inline-flex items-center justify-center rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
+                >
+                  Buka Perjalanan Saya
+                </Link>
               </div>
             </section>
           </div>

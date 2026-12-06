@@ -82,6 +82,20 @@ export function detectAndValidateFileFormat(file) {
 }
 
 /**
+ * Memvalidasi format gambar saja (JPG, JPEG, PNG) untuk foto bukti laporan perjalanan.
+ */
+export function detectAndValidateImageFormat(file) {
+  const detected = detectAndValidateFileFormat(file);
+  if (!detected) return null;
+
+  if (detected.extension === ".pdf") {
+    return null;
+  }
+
+  return detected;
+}
+
+/**
  * Menyimpan file dokumen perusahaan ke penyimpanan lokal dan mengembalikan storage key relatif.
  */
 export async function saveCompanyDocumentFile(companyId, file, extension) {
@@ -89,6 +103,24 @@ export async function saveCompanyDocumentFile(companyId, file, extension) {
   const relativeDir = path.join("company-documents", companyId);
   const fileName = `${crypto.randomUUID()}${extension}`;
   const storageKey = path.posix.join("company-documents", companyId, fileName);
+
+  const targetDir = path.join(uploadRoot, relativeDir);
+  const targetPath = path.join(targetDir, fileName);
+
+  await fs.mkdir(targetDir, { recursive: true });
+  await fs.writeFile(targetPath, file.buffer);
+
+  return storageKey;
+}
+
+/**
+ * Menyimpan foto laporan perjalanan ke penyimpanan lokal dan mengembalikan storage key relatif.
+ */
+export async function saveTripReportPhoto(tripId, file, extension) {
+  const uploadRoot = getUploadRootDir();
+  const relativeDir = path.join("trip-reports", tripId);
+  const fileName = `${crypto.randomUUID()}${extension}`;
+  const storageKey = path.posix.join("trip-reports", tripId, fileName);
 
   const targetDir = path.join(uploadRoot, relativeDir);
   const targetPath = path.join(targetDir, fileName);
