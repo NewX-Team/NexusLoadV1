@@ -5,7 +5,11 @@ import http from "node:http";
 import dotenv from "dotenv";
 import { createApp } from "../src/app.js";
 import { closeDatabasePool, getDatabasePool } from "../src/config/database.js";
-import { scoreBackhaulOpportunities } from "../src/services/aiEngineClient.js";
+import {
+  AiEngineError,
+  getAiEngineModelVersion,
+  scoreBackhaulOpportunities,
+} from "../src/services/aiEngineClient.js";
 
 dotenv.config({ quiet: true });
 
@@ -26,10 +30,12 @@ let baseUrl;
 let mockAiServer;
 let mockAiBaseUrl;
 let originalAiEngineUrl;
+let originalAiEngineModelVersion;
 
 // Mock AI Engine behavior control
-let mockAiMode = "ok"; // "ok" | "unavailable" | "error_503"
+let mockAiMode = "ok"; // "ok" | "unavailable" | "error_503" | "v2_error_503"
 const capturedAiRequests = [];
+const capturedAiEndpoints = [];
 
 const EXPECTED_8_FEATURES = [
   "weight_utilization_ratio",
@@ -198,6 +204,8 @@ describe("Nexus Opportunity Engine — Backhaul Express Integration", () => {
 
   before(async () => {
     originalAiEngineUrl = process.env.AI_ENGINE_URL;
+    originalAiEngineModelVersion = process.env.AI_ENGINE_MODEL_VERSION;
+    delete process.env.AI_ENGINE_MODEL_VERSION;
 
     // Start lightweight mock FastAPI server on local random port
     mockAiServer = http.createServer((req, res) => {
@@ -221,17 +229,27 @@ describe("Nexus Opportunity Engine — Backhaul Express Integration", () => {
         return;
       }
 
-      if (req.method === "POST" && req.url === "/api/opportunities/score") {
+      if (
+        req.method === "POST" &&
+        (req.url === "/api/opportunities/score" ||
+          req.url === "/api/opportunities/score?version=v2")
+      ) {
+        const isV2 = req.url === "/api/opportunities/score?version=v2";
+        capturedAiEndpoints.push(req.url);
+
         let rawBody = "";
         req.on("data", (chunk) => {
           rawBody += chunk;
         });
         req.on("end", () => {
-          if (mockAiMode === "error_503") {
+          if (mockAiMode === "error_503" || (isV2 && mockAiMode === "v2_error_503")) {
             res.writeHead(503, { "Content-Type": "application/json" });
             res.end(
               JSON.stringify({
-                detail: { code: "MODEL_UNAVAILABLE", message: "Model not loaded" },
+                detail: {
+                  code: "MODEL_UNAVAILABLE",
+                  message: isV2 ? "V2 model not loaded" : "Model not loaded",
+                },
               })
             );
             return;
@@ -242,15 +260,25 @@ describe("Nexus Opportunity Engine — Backhaul Express Integration", () => {
 
           // Score deterministically using candidate features so tests verify exact ranking & mapping
           const scored = parsed.candidates.map((cand) => {
-            const rawScore = Math.min(
-              0.99,
-              Math.max(
-                0.05,
-                0.45 * cand.weight_utilization_ratio +
-                  0.03 * Math.min(cand.delivery_deadline_slack_hours, 12) +
-                  0.15
-              )
-            );
+            const rawScore = isV2
+              ? Math.min(
+                  0.99,
+                  Math.max(
+                    0.05,
+                    0.22 * cand.weight_utilization_ratio +
+                      0.015 * Math.min(cand.delivery_deadline_slack_hours, 12) +
+                      0.06
+                  )
+                )
+              : Math.min(
+                  0.99,
+                  Math.max(
+                    0.05,
+                    0.45 * cand.weight_utilization_ratio +
+                      0.03 * Math.min(cand.delivery_deadline_slack_hours, 12) +
+                      0.15
+                  )
+                );
             return {
               candidate_id: cand.candidate_id,
               opportunity_suitability_score: Number(rawScore.toFixed(6)),
@@ -273,8 +301,10 @@ describe("Nexus Opportunity Engine — Backhaul Express Integration", () => {
           res.end(
             JSON.stringify({
               success: true,
-              model_version: "1.0.0",
-              model_type: "RandomForestClassifier",
+              model_version: isV2 ? "2.0.0" : "1.0.0",
+              model_type: isV2
+                ? "HistGradientBoostingClassifier"
+                : "RandomForestClassifier",
               dataset_type: "synthetic",
               scoring_semantics: "opportunity_suitability_score",
               warnings: [],
@@ -519,6 +549,11 @@ describe("Nexus Opportunity Engine — Backhaul Express Integration", () => {
       delete process.env.AI_ENGINE_URL;
     } else {
       process.env.AI_ENGINE_URL = originalAiEngineUrl;
+    }
+    if (originalAiEngineModelVersion === undefined) {
+      delete process.env.AI_ENGINE_MODEL_VERSION;
+    } else {
+      process.env.AI_ENGINE_MODEL_VERSION = originalAiEngineModelVersion;
     }
 
     const pool = getDatabasePool();
@@ -795,6 +830,368 @@ describe("Nexus Opportunity Engine — Backhaul Express Integration", () => {
         result.candidates[i - 1].opportunity_suitability_score >=
           result.candidates[i].opportunity_suitability_score
       );
+    }
+  });
+
+  it("V2 Integrasi (1-4): Default v1, v2 memanggil ?version=v2, invalid config ditolak, dan gagal v2 tidak fallback ke v1", async () => {
+    const sampleCandidate = [
+      {
+        candidate_id: "cfg-test-001",
+        weight_utilization_ratio: 0.45,
+        volume_utilization_ratio: 0.5,
+        turnaround_time_hours: 4.0,
+        pickup_to_departure_buffer_hours: 2.0,
+        estimated_return_duration_hours: 10.0,
+        delivery_deadline_slack_hours: 12.0,
+        has_vehicle_preference: 1,
+        vehicle_inspection_status: "fit",
+      },
+    ];
+
+    try {
+      // 1. Default saat AI_ENGINE_MODEL_VERSION unset -> V1
+      delete process.env.AI_ENGINE_MODEL_VERSION;
+      assert.equal(getAiEngineModelVersion(), "v1");
+      mockAiMode = "ok";
+      capturedAiEndpoints.length = 0;
+
+      const resDefault = await scoreBackhaulOpportunities(sampleCandidate, {
+        baseUrl: mockAiBaseUrl,
+      });
+      assert.deepEqual(capturedAiEndpoints, ["/api/opportunities/score"]);
+      assert.equal(resDefault.model_version, "1.0.0");
+      assert.equal(resDefault.model_type, "RandomForestClassifier");
+
+      // 2. AI_ENGINE_MODEL_VERSION=v2 -> memanggil /api/opportunities/score?version=v2 & baca model_type aktual
+      process.env.AI_ENGINE_MODEL_VERSION = "v2";
+      assert.equal(getAiEngineModelVersion(), "v2");
+      capturedAiEndpoints.length = 0;
+
+      const resV2 = await scoreBackhaulOpportunities(sampleCandidate, {
+        baseUrl: mockAiBaseUrl,
+      });
+      assert.deepEqual(capturedAiEndpoints, [
+        "/api/opportunities/score?version=v2",
+      ]);
+      assert.equal(resV2.model_version, "2.0.0");
+      assert.equal(resV2.model_type, "HistGradientBoostingClassifier");
+
+      // 3. Konfigurasi invalid -> ditolak eksplisit tanpa memanggil endpoint apa pun
+      process.env.AI_ENGINE_MODEL_VERSION = "v3";
+      capturedAiEndpoints.length = 0;
+      await assert.rejects(
+        () => scoreBackhaulOpportunities(sampleCandidate, { baseUrl: mockAiBaseUrl }),
+        (err) =>
+          err instanceof AiEngineError &&
+          err.code === "AI_ENGINE_INVALID_MODEL_VERSION"
+      );
+      assert.equal(capturedAiEndpoints.length, 0);
+
+      const badScanRes = await fetch(
+        `${baseUrl}/api/ai/opportunities/backhaul/scan`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Cookie: provACookie,
+          },
+          body: JSON.stringify({}),
+        }
+      );
+      const badScanBody = await badScanRes.json();
+      assert.equal(badScanRes.status, 500);
+      assert.equal(badScanBody.success, false);
+      assert.equal(badScanBody.error.code, "AI_ENGINE_INVALID_MODEL_VERSION");
+      assert.equal(capturedAiEndpoints.length, 0);
+
+      // 4. Kegagalan V2 tidak diam-diam fallback ke V1
+      process.env.AI_ENGINE_MODEL_VERSION = "v2";
+      mockAiMode = "v2_error_503";
+      capturedAiEndpoints.length = 0;
+
+      await assert.rejects(
+        () => scoreBackhaulOpportunities(sampleCandidate, { baseUrl: mockAiBaseUrl }),
+        (err) =>
+          err instanceof AiEngineError &&
+          err.code === "AI_ENGINE_BAD_RESPONSE" &&
+          err.statusCode === 503
+      );
+      assert.deepEqual(capturedAiEndpoints, [
+        "/api/opportunities/score?version=v2",
+      ]);
+
+      capturedAiEndpoints.length = 0;
+      const v2DownScanRes = await fetch(
+        `${baseUrl}/api/ai/opportunities/backhaul/scan`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Cookie: provACookie,
+          },
+          body: JSON.stringify({}),
+        }
+      );
+      const v2DownScanBody = await v2DownScanRes.json();
+      assert.equal(v2DownScanRes.status, 200);
+      assert.equal(v2DownScanBody.data.ai_available, false);
+      assert.equal(v2DownScanBody.data.ai_status, "unavailable");
+      assert.equal(v2DownScanBody.data.requested_model_selector, "v2");
+      assert.deepEqual(capturedAiEndpoints, [
+        "/api/opportunities/score?version=v2",
+      ]);
+    } finally {
+      mockAiMode = "ok";
+      delete process.env.AI_ENGINE_MODEL_VERSION;
+    }
+  });
+
+  it("V2 Integrasi (5-9): Rescan V2 update viewed/suggested, lindungi accepted/dismissed/expired, dan list tidak campur ranking V1 vs V2", async () => {
+    const pool = getDatabasePool();
+
+    // Buat 2 shipment tambahan agar kita punya keempat status: suggested, viewed, accepted/expired, dismissed
+    const sAccepted = await createShipment(reqCookie, {
+      origin_location: "Jakarta",
+      destination_location: "Surabaya",
+      cargo_type: "General Cargo",
+      weight_kg: 3000,
+      volume_m3: 15,
+      required_vehicle_type: "Wingbox",
+      pickup_scheduled_at: "2029-05-10T18:00:00.000Z",
+      delivery_deadline_at: "2029-05-11T18:00:00.000Z",
+    });
+    const sExpired = await createShipment(reqCookie, {
+      origin_location: "Jakarta",
+      destination_location: "Surabaya",
+      cargo_type: "General Cargo",
+      weight_kg: 2500,
+      volume_m3: 14,
+      required_vehicle_type: "Wingbox",
+      pickup_scheduled_at: "2029-05-10T18:00:00.000Z",
+      delivery_deadline_at: "2029-05-11T17:00:00.000Z",
+    });
+
+    try {
+      // Scan dengan V1 dahulu (AI_ENGINE_MODEL_VERSION=v1)
+      process.env.AI_ENGINE_MODEL_VERSION = "v1";
+      mockAiMode = "ok";
+      capturedAiEndpoints.length = 0;
+
+      const v1Scan = await fetch(`${baseUrl}/api/ai/opportunities/backhaul/scan`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: provACookie },
+        body: JSON.stringify({}),
+      });
+      assert.equal(v1Scan.status, 200);
+      assert.deepEqual(capturedAiEndpoints, ["/api/opportunities/score"]);
+
+      // Ambil semua rekomendasi untuk mengatur status:
+      // - eligibleStrongShipmentId -> viewed (harus ikut update ke V2, tetap viewed)
+      // - eligibleWeakerShipmentId -> sudah dismissed dari test sebelumnya (harus tetap V1)
+      // - sAccepted.id -> accepted via PATCH (harus tetap V1)
+      // - sExpired.id -> expired via SQL setup test (harus tetap V1)
+      const listV1 = await (
+        await fetch(`${baseUrl}/api/ai/opportunities/backhaul`, {
+          headers: { Cookie: provACookie },
+        })
+      ).json();
+      const recStrong = listV1.data.recommendations.find(
+        (r) => r.shipment_id === eligibleStrongShipmentId
+      );
+      const recAcc = listV1.data.recommendations.find(
+        (r) => r.shipment_id === sAccepted.id
+      );
+      const recExp = listV1.data.recommendations.find(
+        (r) => r.shipment_id === sExpired.id
+      );
+      assert.ok(recStrong && recAcc && recExp);
+
+      await fetch(
+        `${baseUrl}/api/ai/opportunities/backhaul/${recStrong.recommendation_id}/status`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json", Cookie: provACookie },
+          body: JSON.stringify({ status: "viewed" }),
+        }
+      );
+      await fetch(
+        `${baseUrl}/api/ai/opportunities/backhaul/${recAcc.recommendation_id}/status`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json", Cookie: provACookie },
+          body: JSON.stringify({ status: "accepted" }),
+        }
+      );
+      await pool.query(
+        "UPDATE ai_recommendations SET status = 'expired' WHERE id = $1",
+        [recExp.recommendation_id]
+      );
+
+      // Tambah satu shipment open baru yang akan masuk sebagai 'suggested' baru saat scan V2
+      const sSuggestedNew = await createShipment(reqCookie, {
+        origin_location: "Jakarta",
+        destination_location: "Surabaya",
+        cargo_type: "General Cargo",
+        weight_kg: 1800,
+        volume_m3: 10,
+        required_vehicle_type: "Wingbox",
+        pickup_scheduled_at: "2029-05-10T18:00:00.000Z",
+        delivery_deadline_at: "2029-05-11T16:00:00.000Z",
+      });
+
+      // Rescan menggunakan V2!
+      process.env.AI_ENGINE_MODEL_VERSION = "v2";
+      capturedAiEndpoints.length = 0;
+
+      const v2ScanRes = await fetch(
+        `${baseUrl}/api/ai/opportunities/backhaul/scan`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: provACookie },
+          body: JSON.stringify({}),
+        }
+      );
+      const v2ScanBody = await v2ScanRes.json();
+      assert.equal(v2ScanRes.status, 200);
+      assert.deepEqual(capturedAiEndpoints, [
+        "/api/opportunities/score?version=v2",
+      ]);
+      assert.equal(v2ScanBody.data.model_version, "2.0.0");
+      assert.equal(v2ScanBody.data.model_type, "HistGradientBoostingClassifier");
+
+      // Hanya viewed (eligibleStrongShipmentId) + suggested baru (sSuggestedNew.id) yang diproses V2
+      assert.equal(v2ScanBody.data.recommendations.length, 2);
+      const updatedViewed = v2ScanBody.data.recommendations.find(
+        (r) => r.shipment_id === eligibleStrongShipmentId
+      );
+      const insertedSuggested = v2ScanBody.data.recommendations.find(
+        (r) => r.shipment_id === sSuggestedNew.id
+      );
+      assert.ok(updatedViewed && insertedSuggested);
+      assert.equal(updatedViewed.status, "viewed");
+      assert.equal(updatedViewed.model_version, "2.0.0");
+      assert.equal(updatedViewed.model_type, "HistGradientBoostingClassifier");
+      assert.equal(insertedSuggested.status, "suggested");
+      assert.equal(insertedSuggested.model_version, "2.0.0");
+      assert.equal(
+        insertedSuggested.model_type,
+        "HistGradientBoostingClassifier"
+      );
+
+      // Verifikasi baris DB untuk metadata netral versi & proteksi accepted/dismissed/expired
+      const dbAllRes = await pool.query(
+        "SELECT id, shipment_request_id, status, model_version, recommendation_score, explanation FROM ai_recommendations WHERE trip_id = $1",
+        [provATrip1Id]
+      );
+      const byShip = new Map(
+        dbAllRes.rows.map((r) => [r.shipment_request_id, r])
+      );
+
+      assert.equal(byShip.get(eligibleStrongShipmentId).status, "viewed");
+      assert.equal(byShip.get(eligibleStrongShipmentId).model_version, "2.0.0");
+      assert.equal(
+        byShip.get(eligibleStrongShipmentId).explanation.model_type,
+        "HistGradientBoostingClassifier"
+      );
+      assert.ok(
+        !String(
+          byShip.get(eligibleStrongShipmentId).explanation
+            .return_duration_proxy_note
+        ).includes("V1")
+      );
+
+      assert.equal(byShip.get(sSuggestedNew.id).status, "suggested");
+      assert.equal(byShip.get(sSuggestedNew.id).model_version, "2.0.0");
+
+      // Status historis accepted, dismissed, expired tetap mempertahankan model_version '1.0.0' & skor V1 lama
+      assert.equal(byShip.get(sAccepted.id).status, "accepted");
+      assert.equal(byShip.get(sAccepted.id).model_version, "1.0.0");
+      assert.equal(
+        Number(byShip.get(sAccepted.id).recommendation_score),
+        recAcc.opportunity_suitability_score
+      );
+      assert.equal(byShip.get(eligibleWeakerShipmentId).status, "dismissed");
+      assert.equal(byShip.get(eligibleWeakerShipmentId).model_version, "1.0.0");
+      assert.equal(byShip.get(sExpired.id).status, "expired");
+      assert.equal(byShip.get(sExpired.id).model_version, "1.0.0");
+
+      // 9. Pembacaan GET /api/ai/opportunities/backhaul tidak mencampur ranking skor V1 dan V2
+      const mixedListRes = await fetch(
+        `${baseUrl}/api/ai/opportunities/backhaul`,
+        { headers: { Cookie: provACookie } }
+      );
+      const mixedListBody = await mixedListRes.json();
+      assert.equal(mixedListRes.status, 200);
+      assert.equal(
+        mixedListBody.data.ranking_mode,
+        "separated_by_model_version"
+      );
+      assert.equal(
+        mixedListBody.data.cross_version_score_comparison_blocked,
+        true
+      );
+      assert.deepEqual(mixedListBody.data.model_versions_present, [
+        "2.0.0",
+        "1.0.0",
+      ]);
+      assert.equal(
+        mixedListBody.data.recommendations_by_model_version.length,
+        2
+      );
+
+      const v2Group = mixedListBody.data.recommendations_by_model_version[0];
+      const v1Group = mixedListBody.data.recommendations_by_model_version[1];
+      assert.equal(v2Group.model_version, "2.0.0");
+      assert.equal(v2Group.count, 2);
+      assert.deepEqual(
+        v2Group.recommendations.map((r) => r.rank),
+        [1, 2]
+      );
+      assert.equal(v1Group.model_version, "1.0.0");
+      assert.equal(v1Group.count, 3);
+      assert.deepEqual(
+        v1Group.recommendations.map((r) => r.rank),
+        [1, 2, 3]
+      );
+
+      // Pastikan skor V1 yang lebih tinggi secara angka mentah tidak menyalip V2 dalam daftar utama
+      assert.deepEqual(
+        mixedListBody.data.recommendations.map((r) => r.model_version),
+        ["2.0.0", "2.0.0", "1.0.0", "1.0.0", "1.0.0"]
+      );
+      assert.ok(
+        v1Group.recommendations[0].opportunity_suitability_score >
+          v2Group.recommendations[0].opportunity_suitability_score
+      );
+
+      // Filter eksplisit ?modelVersion=1.0.0 dan ?modelVersion=2.0.0
+      const onlyV1 = await (
+        await fetch(
+          `${baseUrl}/api/ai/opportunities/backhaul?modelVersion=1.0.0`,
+          { headers: { Cookie: provACookie } }
+        )
+      ).json();
+      assert.equal(onlyV1.data.ranking_mode, "single_model_version");
+      assert.equal(onlyV1.data.cross_version_score_comparison_blocked, false);
+      assert.equal(onlyV1.data.recommendations.length, 3);
+      assert.ok(
+        onlyV1.data.recommendations.every((r) => r.model_version === "1.0.0")
+      );
+
+      const onlyV2 = await (
+        await fetch(
+          `${baseUrl}/api/ai/opportunities/backhaul?modelVersion=2.0.0`,
+          { headers: { Cookie: provACookie } }
+        )
+      ).json();
+      assert.equal(onlyV2.data.ranking_mode, "single_model_version");
+      assert.equal(onlyV2.data.recommendations.length, 2);
+      assert.ok(
+        onlyV2.data.recommendations.every((r) => r.model_version === "2.0.0")
+      );
+    } finally {
+      mockAiMode = "ok";
+      delete process.env.AI_ENGINE_MODEL_VERSION;
     }
   });
 });

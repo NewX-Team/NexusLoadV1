@@ -1,5 +1,9 @@
 import { getDatabasePool } from "../config/database.js";
-import { AiEngineError, scoreBackhaulOpportunities } from "./aiEngineClient.js";
+import {
+  AiEngineError,
+  getAiEngineModelVersion,
+  scoreBackhaulOpportunities,
+} from "./aiEngineClient.js";
 import { getCompanyProfileByUserId } from "./companyService.js";
 
 const UUID_REGEX =
@@ -108,7 +112,7 @@ function isCargoCompatible(vehicleAllowedCargoTypes, shipmentCargoType) {
 }
 
 /**
- * Menghitung 8 fitur model V1 dan menguji seluruh hard eligibility constraints.
+ * Menghitung 8 fitur ML dan menguji seluruh hard eligibility constraints.
  * Mengembalikan { eligible: true, features, estimate } atau { eligible: false, reason }.
  */
 export function evaluateBackhaulCandidate(
@@ -267,6 +271,7 @@ function buildRecommendationOutput({
   rank,
   score,
   modelVersion,
+  modelType,
   warnings,
   tripRow,
   shipmentRow,
@@ -278,8 +283,10 @@ function buildRecommendationOutput({
     status,
     generated_at: generatedAt,
     rank,
+    rank_scope: "within_model_version",
     opportunity_suitability_score: Number(Number(score).toFixed(4)),
     model_version: modelVersion,
+    model_type: modelType || null,
     scoring_semantics: "opportunity_suitability_score",
     dataset_type: "synthetic",
     warnings: warnings || [],
@@ -330,9 +337,23 @@ function buildRecommendationOutput({
 
 /**
  * Memindai peluang perjalanan balik (backhaul) milik perusahaan yang login,
- * menghitung 8 fitur V1, mengirim ke FastAPI untuk scoring/ranking, dan menyimpan ke ai_recommendations.
+ * menghitung 8 fitur, mengirim ke FastAPI sesuai versi model aktif untuk scoring/ranking, dan menyimpan ke ai_recommendations.
  */
 export async function scanBackhaulOpportunities(userId, options = {}) {
+  let requestedModelSelector;
+  try {
+    requestedModelSelector = getAiEngineModelVersion(options.modelVersion);
+  } catch (error) {
+    if (error instanceof AiEngineError) {
+      throw new BackhaulOpportunityError(error.message, {
+        statusCode: error.statusCode || 500,
+        code: error.code,
+        details: error.details,
+      });
+    }
+    throw error;
+  }
+
   const company = await resolveVerifiedCompanyForUser(userId);
   const pickupBufferHours = getConfiguredPickupBufferHours();
   const pool = getDatabasePool();
@@ -470,15 +491,24 @@ export async function scanBackhaulOpportunities(userId, options = {}) {
     const scoreFn = options.scoreFn || scoreBackhaulOpportunities;
     scoringResult = await scoreFn(aiPayloadCandidates, {
       baseUrl: options.aiEngineUrl,
+      modelVersion: requestedModelSelector,
     });
   } catch (error) {
     if (error instanceof AiEngineError) {
+      if (error.code === "AI_ENGINE_INVALID_MODEL_VERSION") {
+        throw new BackhaulOpportunityError(error.message, {
+          statusCode: error.statusCode || 500,
+          code: error.code,
+          details: error.details,
+        });
+      }
       return {
         ai_available: false,
         ai_status: "unavailable",
         message:
           "Rekomendasi AI sementara tidak tersedia karena layanan AI Engine tidak dapat dihubungi atau belum siap.",
         ai_error_code: error.code,
+        requested_model_selector: requestedModelSelector,
         model_version: null,
         model_type: null,
         dataset_type: "synthetic",
@@ -530,7 +560,8 @@ export async function scanBackhaulOpportunities(userId, options = {}) {
         recommendation_type: "backhaul",
         scoring_semantics: "opportunity_suitability_score",
         dataset_type: scoringResult.dataset_type || "synthetic",
-        model_type: scoringResult.model_type || "RandomForestClassifier",
+        model_version: scoringResult.model_version,
+        model_type: scoringResult.model_type || null,
         first_trip_id: tripRow.id,
         estimated_return_origin: tripRow.destination_location,
         estimated_return_destination: tripRow.origin_location,
@@ -539,7 +570,7 @@ export async function scanBackhaulOpportunities(userId, options = {}) {
         estimated_return_arrival_at: estimate.estimated_return_arrival_at,
         pickup_buffer_assumption_hours: estimate.pickup_buffer_assumption_hours,
         return_duration_proxy_note:
-          "estimated_return_duration_hours uses Trip 1 planned duration as a V1 pre-arrival proxy.",
+          "estimated_return_duration_hours uses Trip 1 planned duration as a pre-arrival proxy.",
         turnaround_time_hours: features.turnaround_time_hours,
         pickup_to_departure_buffer_hours:
           features.pickup_to_departure_buffer_hours,
@@ -628,6 +659,7 @@ export async function scanBackhaulOpportunities(userId, options = {}) {
           rank: persistedRecommendations.length + 1,
           score: scoreDecimal,
           modelVersion: scoringResult.model_version,
+          modelType: scoringResult.model_type || null,
           warnings: scored.warnings || [],
           tripRow,
           shipmentRow,
@@ -661,8 +693,95 @@ export async function scanBackhaulOpportunities(userId, options = {}) {
   };
 }
 
+function compareModelVersionsDesc(versionA, versionB) {
+  const partsA = String(versionA || "")
+    .split(".")
+    .map((p) => Number.parseInt(p, 10));
+  const partsB = String(versionB || "")
+    .split(".")
+    .map((p) => Number.parseInt(p, 10));
+  const maxLen = Math.max(partsA.length, partsB.length);
+
+  for (let i = 0; i < maxLen; i += 1) {
+    const a = Number.isFinite(partsA[i]) ? partsA[i] : -1;
+    const b = Number.isFinite(partsB[i]) ? partsB[i] : -1;
+    if (b !== a) {
+      return b - a;
+    }
+  }
+
+  return String(versionB || "").localeCompare(String(versionA || ""));
+}
+
+function serializeStoredRecommendationRow(row, rankWithinVersion, pickupBufferHours) {
+  const expl = row.explanation || {};
+  return {
+    recommendation_id: row.recommendation_id,
+    status: row.recommendation_status,
+    generated_at: row.generated_at,
+    rank: rankWithinVersion,
+    rank_scope: "within_model_version",
+    opportunity_suitability_score: Number(row.recommendation_score),
+    predicted_available_weight_kg:
+      row.predicted_available_weight_kg !== null
+        ? Number(row.predicted_available_weight_kg)
+        : Number(row.vehicle_max_weight_kg),
+    model_version: row.model_version,
+    model_type: expl.model_type || null,
+    scoring_semantics:
+      expl.scoring_semantics || "opportunity_suitability_score",
+    dataset_type: expl.dataset_type || "synthetic",
+    warnings: Array.isArray(expl.warnings) ? expl.warnings : [],
+    first_trip_id: row.trip_id,
+    shipment_id: row.shipment_request_id,
+    requester_company_name: row.requester_company_name,
+    first_trip_origin: row.first_trip_origin,
+    first_trip_destination: row.first_trip_destination,
+    estimated_return_origin:
+      expl.estimated_return_origin || row.first_trip_destination,
+    estimated_return_destination:
+      expl.estimated_return_destination || row.first_trip_origin,
+    vehicle: {
+      id: row.vehicle_id,
+      plate_number: row.vehicle_plate_number,
+      vehicle_type: row.vehicle_type,
+      max_weight_kg: Number(row.vehicle_max_weight_kg),
+      max_volume_m3: Number(row.vehicle_max_volume_m3),
+      inspection_status: row.vehicle_inspection_status,
+    },
+    shipment: {
+      id: row.shipment_request_id,
+      origin_location: row.shipment_origin,
+      destination_location: row.shipment_destination,
+      cargo_type: row.shipment_cargo_type,
+      weight_kg: Number(row.shipment_weight_kg),
+      volume_m3: Number(row.shipment_volume_m3),
+      required_vehicle_type: row.shipment_required_vehicle_type,
+      pickup_scheduled_at: row.pickup_scheduled_at,
+      delivery_deadline_at: row.delivery_deadline_at,
+      status: row.shipment_status,
+    },
+    first_trip_schedule: {
+      status: row.first_trip_status,
+      planned_departure_at: row.first_trip_planned_departure_at,
+      planned_arrival_at: row.first_trip_planned_arrival_at,
+    },
+    estimated_return_schedule: {
+      is_estimate: true,
+      pickup_scheduled_at: row.pickup_scheduled_at,
+      estimated_return_departure_at: expl.estimated_return_departure_at || null,
+      estimated_return_arrival_at: expl.estimated_return_arrival_at || null,
+      pickup_buffer_assumption_hours:
+        expl.pickup_buffer_assumption_hours ?? pickupBufferHours,
+    },
+    explanation: expl,
+  };
+}
+
 /**
  * Mengambil rekomendasi backhaul tersimpan milik perusahaan yang login.
+ * Jika hasil berisi lebih dari satu model_version tanpa filter modelVersion,
+ * skor mentah antar-versi TIDAK dibandingkan secara global; ranking dipisahkan per model_version.
  */
 export async function listCompanyBackhaulRecommendations(
   userId,
@@ -670,6 +789,7 @@ export async function listCompanyBackhaulRecommendations(
 ) {
   const company = await resolveVerifiedCompanyForUser(userId);
   const pool = getDatabasePool();
+  const pickupBufferHours = getConfiguredPickupBufferHours();
 
   const conditions = ["t.company_id = $1"];
   const params = [company.id];
@@ -691,6 +811,22 @@ export async function listCompanyBackhaulRecommendations(
     assertValidUuid(tripIdFilter, "tripId");
     params.push(tripIdFilter);
     conditions.push(`ar.trip_id = $${params.length}`);
+  }
+
+  let appliedModelVersionFilter = null;
+  if (
+    typeof filters.modelVersion === "string" &&
+    filters.modelVersion.trim().length > 0
+  ) {
+    appliedModelVersionFilter = filters.modelVersion.trim();
+    if (appliedModelVersionFilter.length > 50) {
+      throw new BackhaulOpportunityError("Invalid modelVersion filter", {
+        statusCode: 400,
+        code: "INVALID_MODEL_VERSION_FILTER",
+      });
+    }
+    params.push(appliedModelVersionFilter);
+    conditions.push(`ar.model_version = $${params.length}`);
   }
 
   const res = await pool.query(
@@ -735,69 +871,38 @@ export async function listCompanyBackhaulRecommendations(
     params
   );
 
-  const recommendations = res.rows.map((row, idx) => {
-    const expl = row.explanation || {};
+  // Kelompokkan baris per model_version (urutan dalam tiap grup tetap recommendation_score DESC)
+  const groupedByVersion = new Map();
+  for (const row of res.rows) {
+    const ver = row.model_version;
+    if (!groupedByVersion.has(ver)) {
+      groupedByVersion.set(ver, []);
+    }
+    groupedByVersion.get(ver).push(row);
+  }
+
+  const sortedVersionKeys = Array.from(groupedByVersion.keys()).sort(
+    compareModelVersionsDesc
+  );
+
+  const recommendationsByModelVersion = sortedVersionKeys.map((ver) => {
+    const versionRows = groupedByVersion.get(ver);
+    const serialized = versionRows.map((row, idx) =>
+      serializeStoredRecommendationRow(row, idx + 1, pickupBufferHours)
+    );
+    const firstModelType = serialized.find((r) => r.model_type)?.model_type || null;
     return {
-      recommendation_id: row.recommendation_id,
-      status: row.recommendation_status,
-      generated_at: row.generated_at,
-      rank: idx + 1,
-      opportunity_suitability_score: Number(row.recommendation_score),
-      predicted_available_weight_kg:
-        row.predicted_available_weight_kg !== null
-          ? Number(row.predicted_available_weight_kg)
-          : Number(row.vehicle_max_weight_kg),
-      model_version: row.model_version,
-      scoring_semantics:
-        expl.scoring_semantics || "opportunity_suitability_score",
-      dataset_type: expl.dataset_type || "synthetic",
-      warnings: Array.isArray(expl.warnings) ? expl.warnings : [],
-      first_trip_id: row.trip_id,
-      shipment_id: row.shipment_request_id,
-      requester_company_name: row.requester_company_name,
-      first_trip_origin: row.first_trip_origin,
-      first_trip_destination: row.first_trip_destination,
-      estimated_return_origin:
-        expl.estimated_return_origin || row.first_trip_destination,
-      estimated_return_destination:
-        expl.estimated_return_destination || row.first_trip_origin,
-      vehicle: {
-        id: row.vehicle_id,
-        plate_number: row.vehicle_plate_number,
-        vehicle_type: row.vehicle_type,
-        max_weight_kg: Number(row.vehicle_max_weight_kg),
-        max_volume_m3: Number(row.vehicle_max_volume_m3),
-        inspection_status: row.vehicle_inspection_status,
-      },
-      shipment: {
-        id: row.shipment_request_id,
-        origin_location: row.shipment_origin,
-        destination_location: row.shipment_destination,
-        cargo_type: row.shipment_cargo_type,
-        weight_kg: Number(row.shipment_weight_kg),
-        volume_m3: Number(row.shipment_volume_m3),
-        required_vehicle_type: row.shipment_required_vehicle_type,
-        pickup_scheduled_at: row.pickup_scheduled_at,
-        delivery_deadline_at: row.delivery_deadline_at,
-        status: row.shipment_status,
-      },
-      first_trip_schedule: {
-        status: row.first_trip_status,
-        planned_departure_at: row.first_trip_planned_departure_at,
-        planned_arrival_at: row.first_trip_planned_arrival_at,
-      },
-      estimated_return_schedule: {
-        is_estimate: true,
-        pickup_scheduled_at: row.pickup_scheduled_at,
-        estimated_return_departure_at: expl.estimated_return_departure_at || null,
-        estimated_return_arrival_at: expl.estimated_return_arrival_at || null,
-        pickup_buffer_assumption_hours:
-          expl.pickup_buffer_assumption_hours ??
-          getConfiguredPickupBufferHours(),
-      },
-      explanation: expl,
+      model_version: ver,
+      model_type: firstModelType,
+      count: serialized.length,
+      recommendations: serialized,
     };
   });
+
+  const recommendations = recommendationsByModelVersion.flatMap(
+    (group) => group.recommendations
+  );
+  const hasMultipleVersions = sortedVersionKeys.length > 1;
 
   return {
     company: {
@@ -805,6 +910,13 @@ export async function listCompanyBackhaulRecommendations(
       name: company.name,
       verification_status: company.verification_status,
     },
+    ranking_mode: hasMultipleVersions
+      ? "separated_by_model_version"
+      : "single_model_version",
+    cross_version_score_comparison_blocked: hasMultipleVersions,
+    applied_model_version_filter: appliedModelVersionFilter,
+    model_versions_present: sortedVersionKeys,
+    recommendations_by_model_version: recommendationsByModelVersion,
     recommendations,
   };
 }

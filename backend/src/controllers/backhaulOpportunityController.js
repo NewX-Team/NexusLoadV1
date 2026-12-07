@@ -59,6 +59,7 @@ export async function listBackhaul(req, res) {
     const data = await listCompanyBackhaulRecommendations(req.user.id, {
       status: req.query.status,
       tripId: req.query.tripId,
+      modelVersion: req.query.modelVersion,
     });
 
     return res.status(200).json({

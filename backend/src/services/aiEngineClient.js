@@ -1,5 +1,7 @@
 const DEFAULT_AI_ENGINE_URL = "http://127.0.0.1:8000";
 const DEFAULT_TIMEOUT_MS = 5000;
+export const DEFAULT_AI_ENGINE_MODEL_VERSION = "v1";
+export const ALLOWED_AI_ENGINE_MODEL_VERSIONS = ["v1", "v2"];
 export const MAX_OPPORTUNITY_SCORE_BATCH_SIZE = 100;
 
 /**
@@ -34,6 +36,73 @@ export function getAiEngineBaseUrl() {
 function getTimeoutMs() {
   const parsed = Number(process.env.AI_ENGINE_TIMEOUT_MS);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_TIMEOUT_MS;
+}
+
+/**
+ * Menentukan dan memvalidasi versi selector model AI Engine ('v1' atau 'v2').
+ * Jika tidak diatur, default tetap 'v1'. Nilai di luar 'v1'/'v2' ditolak secara eksplisit.
+ *
+ * @param {string | undefined | null} [explicitVersion]
+ * @returns {"v1" | "v2"}
+ */
+export function getAiEngineModelVersion(explicitVersion) {
+  const rawValue =
+    explicitVersion !== undefined && explicitVersion !== null
+      ? explicitVersion
+      : process.env.AI_ENGINE_MODEL_VERSION;
+
+  if (rawValue === undefined || rawValue === null) {
+    return DEFAULT_AI_ENGINE_MODEL_VERSION;
+  }
+
+  if (typeof rawValue !== "string") {
+    throw new AiEngineError(
+      `Invalid AI_ENGINE_MODEL_VERSION configuration. Allowed values: ${ALLOWED_AI_ENGINE_MODEL_VERSIONS.join(", ")}`,
+      {
+        statusCode: 500,
+        code: "AI_ENGINE_INVALID_MODEL_VERSION",
+        details: {
+          configuredVersion: rawValue,
+          allowedVersions: ALLOWED_AI_ENGINE_MODEL_VERSIONS,
+        },
+      }
+    );
+  }
+
+  const trimmed = rawValue.trim();
+  if (trimmed === "") {
+    return DEFAULT_AI_ENGINE_MODEL_VERSION;
+  }
+
+  const normalized = trimmed.toLowerCase();
+  if (!ALLOWED_AI_ENGINE_MODEL_VERSIONS.includes(normalized)) {
+    throw new AiEngineError(
+      `Invalid AI_ENGINE_MODEL_VERSION '${trimmed}'. Allowed values: ${ALLOWED_AI_ENGINE_MODEL_VERSIONS.join(", ")}`,
+      {
+        statusCode: 500,
+        code: "AI_ENGINE_INVALID_MODEL_VERSION",
+        details: {
+          configuredVersion: trimmed,
+          allowedVersions: ALLOWED_AI_ENGINE_MODEL_VERSIONS,
+        },
+      }
+    );
+  }
+
+  return normalized;
+}
+
+/**
+ * Mengembalikan path endpoint scoring FastAPI sesuai selector versi model ('v1' atau 'v2').
+ *
+ * @param {"v1" | "v2"} [modelVersion]
+ * @returns {string}
+ */
+export function getAiEngineScorePath(modelVersion) {
+  const resolved = getAiEngineModelVersion(modelVersion);
+  return resolved === "v2"
+    ? "/api/opportunities/score?version=v2"
+    : "/api/opportunities/score";
 }
 
 /**
@@ -203,16 +272,21 @@ function validateScoreResponsePayload(data, sentIdsSet) {
 }
 
 /**
- * Mengirim kandidat backhaul ke FastAPI POST /api/opportunities/score.
+ * Mengirim kandidat backhaul ke FastAPI scoring endpoint sesuai AI_ENGINE_MODEL_VERSION ('v1' default atau 'v2').
  * Melakukan chunking otomatis maksimal 100 kandidat per request, menggabungkan hasil,
  * dan mengurutkan ulang peringkat global secara deterministik (score desc, candidate_id asc).
+ * Tidak pernah diam-diam fallback ke v1 apabila v2 dipilih dan gagal.
  *
  * @param {Array<Record<string, unknown>>} candidates
- * @param {{ baseUrl?: string }} [options]
+ * @param {{ baseUrl?: string, modelVersion?: string }} [options]
  */
 export async function scoreBackhaulOpportunities(candidates, options = {}) {
+  const selectedSelector = getAiEngineModelVersion(options.modelVersion);
+  const scorePath = getAiEngineScorePath(selectedSelector);
+
   if (!Array.isArray(candidates) || candidates.length === 0) {
     return {
+      requested_version_selector: selectedSelector,
       model_version: null,
       model_type: null,
       dataset_type: "synthetic",
@@ -233,7 +307,7 @@ export async function scoreBackhaulOpportunities(candidates, options = {}) {
     const batch = candidates.slice(i, i + MAX_OPPORTUNITY_SCORE_BATCH_SIZE);
     const sentIds = new Set(batch.map((c) => c.candidate_id));
 
-    const { data } = await requestAiEngine("/api/opportunities/score", {
+    const { data } = await requestAiEngine(scorePath, {
       method: "POST",
       body: { candidates: batch },
       baseUrl: options.baseUrl,
@@ -241,8 +315,11 @@ export async function scoreBackhaulOpportunities(candidates, options = {}) {
 
     validateScoreResponsePayload(data, sentIds);
 
-    modelVersion = data.model_version;
-    modelType = data.model_type || "RandomForestClassifier";
+    modelVersion = data.model_version.trim();
+    modelType =
+      typeof data.model_type === "string" && data.model_type.trim()
+        ? data.model_type.trim()
+        : null;
     datasetType = data.dataset_type || "synthetic";
     scoringSemantics = data.scoring_semantics || "opportunity_suitability_score";
 
@@ -273,6 +350,7 @@ export async function scoreBackhaulOpportunities(candidates, options = {}) {
   }));
 
   return {
+    requested_version_selector: selectedSelector,
     model_version: modelVersion,
     model_type: modelType,
     dataset_type: datasetType,
