@@ -11,10 +11,11 @@ Lihat [`.env.example`](./.env.example) untuk daftar variabel lingkungan lengkap:
 - `AI_ENGINE_URL` — Base URL layanan Python FastAPI AI Engine (default `http://127.0.0.1:8000`).
 - `AI_ENGINE_TIMEOUT_MS` — Timeout permintaan HTTP ke AI Engine dalam milidetik (default `5000`).
 - `AI_ENGINE_MODEL_VERSION` — Pemilihan versi **Nexus Opportunity Engine** yang digunakan oleh `scoreBackhaulOpportunities`:
-  - `v1` *(default bila tidak disetel/kosong)* → mengirim request ke `POST /api/opportunities/score` (`RandomForestClassifier`, model `1.0.0`).
-  - `v2` → mengirim request ke `POST /api/opportunities/score?version=v2` (`HistGradientBoostingClassifier`, model `2.0.0`).
-  - Nilai selain `v1` atau `v2` ditolak secara eksplisit dengan error `AI_ENGINE_INVALID_MODEL_VERSION` tanpa diam-diam memilih model lain.
-  - Jika `v2` gagal/unavailable, backend **tidak** melakukan fallback diam-diam ke `v1`.
+  - `v1` *(default bila tidak disetel atau kosong)* → mengirim request ke `POST /api/opportunities/score` (`RandomForestClassifier`, model `1.0.0`).
+  - `v2` *(opt-in)* → mengirim request ke `POST /api/opportunities/score?version=v2` (`HistGradientBoostingClassifier`, model `2.0.0`).
+  - `v3` *(opt-in untuk V3A)* → mengirim request ke `POST /api/opportunities/score?version=v3` (`LogisticRegression (sigmoid_calibrated)`, model `3.0.0`).
+  - Nilai selain `v1`, `v2`, atau `v3` ditolak secara eksplisit dengan error `AI_ENGINE_INVALID_MODEL_VERSION` tanpa diam-diam memilih model lain.
+  - Jika `v2` atau `v3` gagal/unavailable, backend **tidak** melakukan fallback diam-diam ke versi lain.
 
 ---
 
@@ -34,10 +35,12 @@ cd backend
 npm test
 ```
 
-Untuk menguji V2 secara manual pada server lokal tanpa menyentuh file `.env` utama maupun riwayat rekomendasi produksi:
+Untuk menguji V2 atau V3A secara manual pada server lokal tanpa menyentuh file `.env` utama maupun riwayat rekomendasi produksi:
 
 ```bash
 # Jalankan AI Engine di terminal terpisah (cd ai-engine && .venv/bin/uvicorn app.main:app --port 8000)
-# Uji Express dengan override variabel proses sementara:
+# Uji Express dengan override variabel proses sementara (default tetap v1 jika tidak di-override):
 AI_ENGINE_MODEL_VERSION=v2 npm start
+# atau untuk V3A (opt-in):
+AI_ENGINE_MODEL_VERSION=v3 npm start
 ```

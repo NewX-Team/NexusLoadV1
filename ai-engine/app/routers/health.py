@@ -4,7 +4,11 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from app.services.opportunity_scoring_service import scoring_service, scoring_service_v2
+from app.services.opportunity_scoring_service import (
+    scoring_service,
+    scoring_service_v2,
+    scoring_service_v3,
+)
 
 router = APIRouter(tags=["Health"])
 
@@ -33,7 +37,7 @@ class HealthResponse(BaseModel):
     )
     models: Dict[str, Dict[str, Any]] = Field(
         default_factory=dict,
-        description="Status ketersediaan masing-masing versi model ('v1' dan 'v2').",
+        description="Status ketersediaan masing-masing versi model ('v1', 'v2', dan 'v3').",
     )
 
 
@@ -41,12 +45,13 @@ class HealthResponse(BaseModel):
     "/health",
     response_model=HealthResponse,
     summary="Health Check AI Engine",
-    description="Memeriksa apakah layanan Nexus Load AI Engine dan artefak model V1/V2 berjalan dengan normal.",
+    description="Memeriksa apakah layanan Nexus Load AI Engine dan artefak model V1/V2/V3 berjalan dengan normal.",
 )
 def get_health_status() -> HealthResponse:
-    """Mengembalikan status kesehatan AI Engine dan status ketersediaan model V1 serta V2."""
+    """Mengembalikan status kesehatan AI Engine dan status ketersediaan model V1, V2, serta V3."""
     is_loaded = scoring_service.is_loaded
     is_loaded_v2 = scoring_service_v2.is_loaded
+    is_loaded_v3 = scoring_service_v3.is_loaded
     return HealthResponse(
         status="healthy",
         service="Nexus Load AI Engine",
@@ -65,6 +70,11 @@ def get_health_status() -> HealthResponse:
                 "loaded": is_loaded_v2,
                 "status": "loaded" if is_loaded_v2 else "unavailable",
                 "error": None if is_loaded_v2 else scoring_service_v2.load_error,
+            },
+            "v3": {
+                "loaded": is_loaded_v3,
+                "status": "loaded" if is_loaded_v3 else "unavailable",
+                "error": None if is_loaded_v3 else scoring_service_v3.load_error,
             },
         },
     )

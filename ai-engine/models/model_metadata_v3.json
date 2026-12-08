@@ -1,0 +1,207 @@
+{
+  "model_name": "nexus_opportunity_engine_v3a",
+  "model_version": "3.0.0",
+  "dataset_version": "3.0.0",
+  "recommended_model_type": "LogisticRegression (sigmoid_calibrated)",
+  "base_model_type": "LogisticRegression",
+  "selected_family": "logistic_regression_spline",
+  "calibration_method": "sigmoid",
+  "target_column": "opportunity_suitability",
+  "output_score_name": "opportunity_suitability_score",
+  "score_disclaimer": "opportunity_suitability_score is a simulated backhaul suitability score learned from Synthetic Dataset V3A (15,000 eligible samples); NOT real booking probability and NOT profitability/margin.",
+  "feature_columns": [
+    "weight_utilization_ratio",
+    "volume_utilization_ratio",
+    "turnaround_time_hours",
+    "pickup_to_departure_buffer_hours",
+    "estimated_return_duration_hours",
+    "delivery_deadline_slack_hours",
+    "has_vehicle_preference",
+    "vehicle_inspection_status"
+  ],
+  "derived_features_inside_pipeline": [
+    "relative_deadline_slack",
+    "utilization_mean",
+    "utilization_imbalance",
+    "max_utilization_ratio"
+  ],
+  "numeric_features": [
+    "weight_utilization_ratio",
+    "volume_utilization_ratio",
+    "turnaround_time_hours",
+    "pickup_to_departure_buffer_hours",
+    "estimated_return_duration_hours",
+    "delivery_deadline_slack_hours",
+    "has_vehicle_preference",
+    "relative_deadline_slack",
+    "utilization_mean",
+    "utilization_imbalance",
+    "max_utilization_ratio"
+  ],
+  "categorical_features": [
+    "vehicle_inspection_status"
+  ],
+  "preprocessing_summary": {
+    "feature_engineering": "DerivedOpportunityFeaturesV3 (in-pipeline, preserves 8-feature external contract)",
+    "numeric_imputation": "SimpleImputer(strategy='median')",
+    "categorical_encoding": "OneHotEncoder(handle_unknown='ignore', sparse_output=False)",
+    "calibration": "sigmoid",
+    "group_cv_folds": 5
+  },
+  "feature_observed_ranges": {
+    "weight_utilization_ratio": {
+      "min": 0.01,
+      "max": 1.0,
+      "p1": 0.011311,
+      "p99": 0.993163
+    },
+    "volume_utilization_ratio": {
+      "min": 0.01,
+      "max": 1.0,
+      "p1": 0.027561,
+      "p99": 1.0
+    },
+    "turnaround_time_hours": {
+      "min": 1.0,
+      "max": 36.0,
+      "p1": 1.133333,
+      "p99": 35.207167
+    },
+    "pickup_to_departure_buffer_hours": {
+      "min": 0.5,
+      "max": 12.0,
+      "p1": 0.583333,
+      "p99": 10.407167
+    },
+    "estimated_return_duration_hours": {
+      "min": 1.55,
+      "max": 59.816667,
+      "p1": 2.085667,
+      "p99": 53.566667
+    },
+    "delivery_deadline_slack_hours": {
+      "min": 0.0,
+      "max": 72.0,
+      "p1": 0.083333,
+      "p99": 72.0
+    },
+    "has_vehicle_preference": {
+      "min": 0.0,
+      "max": 1.0,
+      "p1": 0.0,
+      "p99": 1.0
+    }
+  },
+  "categorical_observed_values": {
+    "vehicle_inspection_status": [
+      "fit",
+      "needs_attention",
+      "unknown"
+    ]
+  },
+  "selected_hyperparameters": {
+    "C": 0.1
+  },
+  "thresholds": {
+    "default_operational_threshold": 0.5,
+    "validation_f1_optimal_threshold": 0.31
+  },
+  "splits": {
+    "train_rows": 10482,
+    "validation_rows": 2276,
+    "test_rows": 2242,
+    "train_plus_validation_rows": 12758,
+    "group_column": "scenario_group_id"
+  },
+  "artifacts": {
+    "recommended_model_file": "opportunity_model_v3.joblib",
+    "logistic_regression_file": "logistic_regression_v3.joblib",
+    "random_forest_file": "random_forest_v3.joblib",
+    "hist_gradient_boosting_file": "hist_gradient_boosting_v3.joblib"
+  },
+  "recommended_model_sha256": "4de22ea5b68f9a2df57fd0812159f570885f6d2ad5b03545fc3159846f286c80",
+  "test_summary": {
+    "roc_auc": 0.8443,
+    "pr_auc": 0.8244,
+    "precision": 0.7622,
+    "recall": 0.765,
+    "f1_score_at_0_5": 0.7636,
+    "precision_at_3_relevant_groups": 0.6458,
+    "ndcg_at_3": 0.8609,
+    "brier_score": 0.1607,
+    "log_loss": 0.4881,
+    "ece": 0.0227,
+    "mce": 0.0882
+  },
+  "slice_test_summary": {
+    "tight_rel_slack_0_25": {
+      "row_count": 569,
+      "pr_auc": 0.631,
+      "roc_auc": 0.8208,
+      "f1_score": 0.5398,
+      "brier_score": 0.1396,
+      "ece": 0.0479,
+      "ndcg_at_3": 0.904
+    },
+    "ultra_low_fill": {
+      "row_count": 645,
+      "pr_auc": 0.5534,
+      "roc_auc": 0.7986,
+      "f1_score": 0.4167,
+      "brier_score": 0.1386,
+      "ece": 0.0204,
+      "ndcg_at_3": 0.9255,
+      "diagnostic_notes": [
+        "Harder slice to predict (PR-AUC=0.5534)"
+      ]
+    },
+    "insp_needs_attention": {
+      "row_count": 431,
+      "pr_auc": 0.5854,
+      "roc_auc": 0.7979,
+      "f1_score": 0.5488,
+      "brier_score": 0.1572,
+      "ece": 0.0299,
+      "ndcg_at_3": 0.7644,
+      "diagnostic_notes": [
+        "Harder slice to predict (PR-AUC=0.5854)"
+      ]
+    },
+    "corridor_cross_island": {
+      "row_count": 528,
+      "pr_auc": 0.8296,
+      "roc_auc": 0.8583,
+      "f1_score": 0.7552,
+      "brier_score": 0.1533,
+      "ece": 0.0371,
+      "ndcg_at_3": 0.8879
+    },
+    "pickup_buffer_2h": {
+      "row_count": 1400,
+      "pr_auc": 0.8289,
+      "roc_auc": 0.8412,
+      "f1_score": 0.7552,
+      "brier_score": 0.1625,
+      "ece": 0.0338,
+      "ndcg_at_3": 0.9028
+    },
+    "near_full": {
+      "row_count": 480,
+      "pr_auc": 0.8568,
+      "roc_auc": 0.8229,
+      "f1_score": 0.798,
+      "brier_score": 0.166,
+      "ece": 0.0309,
+      "ndcg_at_3": 0.9682
+    },
+    "long_turnaround_14h": {
+      "row_count": 791,
+      "pr_auc": 0.7317,
+      "roc_auc": 0.8238,
+      "f1_score": 0.67,
+      "brier_score": 0.1662,
+      "ece": 0.0307,
+      "ndcg_at_3": 0.9353
+    }
+  }
+}

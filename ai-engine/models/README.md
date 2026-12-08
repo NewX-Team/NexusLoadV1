@@ -45,3 +45,21 @@ Menjalankan ulang training V2:
 ```bash
 .venv/bin/python3 scripts/train_opportunity_model_v2.py
 ```
+
+---
+
+# Nexus Opportunity Engine — Model Artifacts V3A
+
+Artefak model V3A (`model_version: "3.0.0"`) disimpan berdampingan dengan V1 dan V2 tanpa mengubah default V1 di Express maupun FastAPI:
+
+- `opportunity_model_v3.joblib` — Pipeline terpilih (`LogisticRegression` dengan `SplineTransformer` + `DerivedOpportunityFeaturesV3` + `CalibratedClassifierCV(method="sigmoid")`, `C = 0.1`).
+- `logistic_regression_v3.joblib`, `random_forest_v3.joblib`, `hist_gradient_boosting_v3.joblib` — Artefak hasil refit masing-masing keluarga model V3A.
+- `model_metadata_v3.json` — Metadata versi (`3.0.0`), 8 fitur input eksternal + 4 fitur turunan di dalam pipeline, metode kalibrasi, `feature_observed_ranges`, `test_summary`, dan `slice_test_summary`.
+- `training_metrics_v3.json` — Hasil seleksi 5-fold `StratifiedGroupKFold`, perbandingan kalibrasi (*none / sigmoid / isotonic*) pada Validation, evaluasi Test (`ECE`, `calibration_bins`, `Brier`, `PR-AUC`, `ROC-AUC`, `NDCG@3`), 7 irisan operasional, dan *counterfactual sanity checks*.
+- `feature_importance_v3.json` — *Permutation Importance* pada Validation terhadap 8 fitur input asli.
+
+Menjalankan ulang training V3A:
+
+```bash
+.venv/bin/python3 scripts/train_opportunity_model_v3.py
+```

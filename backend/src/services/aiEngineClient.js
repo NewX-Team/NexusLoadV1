@@ -1,7 +1,7 @@
 const DEFAULT_AI_ENGINE_URL = "http://127.0.0.1:8000";
 const DEFAULT_TIMEOUT_MS = 5000;
 export const DEFAULT_AI_ENGINE_MODEL_VERSION = "v1";
-export const ALLOWED_AI_ENGINE_MODEL_VERSIONS = ["v1", "v2"];
+export const ALLOWED_AI_ENGINE_MODEL_VERSIONS = ["v1", "v2", "v3"];
 export const MAX_OPPORTUNITY_SCORE_BATCH_SIZE = 100;
 
 /**
@@ -39,11 +39,11 @@ function getTimeoutMs() {
 }
 
 /**
- * Menentukan dan memvalidasi versi selector model AI Engine ('v1' atau 'v2').
- * Jika tidak diatur, default tetap 'v1'. Nilai di luar 'v1'/'v2' ditolak secara eksplisit.
+ * Menentukan dan memvalidasi versi selector model AI Engine ('v1', 'v2', atau 'v3').
+ * Jika tidak diatur, default tetap 'v1'. Nilai di luar 'v1'/'v2'/'v3' ditolak secara eksplisit.
  *
  * @param {string | undefined | null} [explicitVersion]
- * @returns {"v1" | "v2"}
+ * @returns {"v1" | "v2" | "v3"}
  */
 export function getAiEngineModelVersion(explicitVersion) {
   const rawValue =
@@ -93,16 +93,20 @@ export function getAiEngineModelVersion(explicitVersion) {
 }
 
 /**
- * Mengembalikan path endpoint scoring FastAPI sesuai selector versi model ('v1' atau 'v2').
+ * Mengembalikan path endpoint scoring FastAPI sesuai selector versi model ('v1', 'v2', atau 'v3').
  *
- * @param {"v1" | "v2"} [modelVersion]
+ * @param {"v1" | "v2" | "v3"} [modelVersion]
  * @returns {string}
  */
 export function getAiEngineScorePath(modelVersion) {
   const resolved = getAiEngineModelVersion(modelVersion);
-  return resolved === "v2"
-    ? "/api/opportunities/score?version=v2"
-    : "/api/opportunities/score";
+  if (resolved === "v3") {
+    return "/api/opportunities/score?version=v3";
+  }
+  if (resolved === "v2") {
+    return "/api/opportunities/score?version=v2";
+  }
+  return "/api/opportunities/score";
 }
 
 /**

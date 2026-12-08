@@ -1,0 +1,76 @@
+{
+  "dataset_version": "3.0.0",
+  "master_seed": 20261207,
+  "ineligible_seed": 20261208,
+  "simulation_disclaimer": "Synthetic dataset V3A generated locally for Nexus Opportunity Engine model improvement. Target 'opportunity_suitability' is a simulated latent-utility label (NOT real booking probability and NOT profitability/financial margin). Proportions across regimes reflect scenario coverage, not empirical dispatch frequencies.",
+  "known_limitations": [
+    "Labels are derived from a mathematical latent utility function + Gaussian noise (sigma=0.55), not real historical dispatch/booking outcomes.",
+    "estimated_return_duration_hours uses Trip 1 planned duration as a pre-arrival return duration proxy without live traffic or port ferry schedules.",
+    "Does not include freight pricing, shipper/carrier negotiation dynamics, or driver hours-of-service regulations."
+  ],
+  "v3a_improvements": [
+    "pickup_to_departure_buffer_hours aligned with Express 2.0h default (~65% exact 2.0h, ~35% custom 0.5-12h).",
+    "Enriched tight_rel_slack < 0.25 (~25%) and ultra_low_fill < 0.12 (~22-32%) across regular and special_heavy fleets.",
+    "Correlated scenario_regime & anchor timing/utilization for competitive intra-group ranking.",
+    "De-dominated deadline slack utility (saturates above rel_slack >= 0.80) and strengthened operational interactions."
+  ],
+  "ml_feature_columns": [
+    "weight_utilization_ratio",
+    "volume_utilization_ratio",
+    "turnaround_time_hours",
+    "pickup_to_departure_buffer_hours",
+    "estimated_return_duration_hours",
+    "delivery_deadline_slack_hours",
+    "has_vehicle_preference",
+    "vehicle_inspection_status"
+  ],
+  "derived_features_inside_pipeline": [
+    "relative_deadline_slack",
+    "utilization_mean",
+    "utilization_imbalance",
+    "max_utilization_ratio"
+  ],
+  "eligible_stats": {
+    "total_rows": 15000,
+    "total_groups": 3355,
+    "positive_count": 7231,
+    "negative_count": 7769,
+    "positive_rate": 0.482067,
+    "splits": {
+      "train": {
+        "groups": 2350,
+        "rows": 10482,
+        "positives": 5048,
+        "negatives": 5434
+      },
+      "validation": {
+        "groups": 503,
+        "rows": 2276,
+        "positives": 1098,
+        "negatives": 1178
+      },
+      "test": {
+        "groups": 502,
+        "rows": 2242,
+        "positives": 1085,
+        "negatives": 1157
+      }
+    }
+  },
+  "ineligible_stats": {
+    "total_rows": 1500,
+    "reason_counts": {
+      "WEIGHT_OVERLOAD": 137,
+      "VOLUME_OVERLOAD": 137,
+      "ROUTE_MISMATCH": 137,
+      "PICKUP_BEFORE_FIRST_TRIP_ARRIVAL": 137,
+      "PICKUP_AFTER_OR_TOO_CLOSE_TO_RETURN_DEPARTURE": 136,
+      "INSUFFICIENT_TURNAROUND_TIME": 136,
+      "DEADLINE_EXCEEDED": 136,
+      "VEHICLE_NOT_ACTIVE": 136,
+      "VEHICLE_NOT_ROADWORTHY": 136,
+      "VEHICLE_TYPE_MISMATCH": 136,
+      "CARGO_NOT_ALLOWED": 136
+    }
+  }
+}

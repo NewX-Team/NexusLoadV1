@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -5,13 +6,18 @@ from typing import Any, Dict, List, Optional, Tuple
 import joblib
 import numpy as np
 import pandas as pd
+from sklearn.calibration import CalibratedClassifierCV
+from sklearn.compose import ColumnTransformer
+from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder, SplineTransformer
 
 from app.schemas.opportunity import (
     ELIGIBLE_INSPECTION_CATEGORIES,
     OpportunityCandidateInput,
     ScoredCandidate,
 )
+from app.services.feature_engineering_v3 import DerivedOpportunityFeaturesV3
 
 # Observed simulated training feature bounds for out-of-distribution advisory warnings
 TRAINING_OBSERVED_RANGES: Dict[str, Tuple[float, float]] = {
@@ -26,6 +32,15 @@ TRAINING_OBSERVED_RANGES: Dict[str, Tuple[float, float]] = {
 
 class ModelNotLoadedError(RuntimeError):
     """Raised when the trained ML model artifact is unavailable or invalid."""
+
+
+def compute_file_sha256(file_path: Path) -> str:
+    """Compute SHA-256 hex digest of an artifact file."""
+    digest = hashlib.sha256()
+    with file_path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 class OpportunityScoringService:
@@ -93,6 +108,30 @@ class OpportunityScoringService:
             self._load_error = "Trained model artifact file not found"
             raise ModelNotLoadedError(self._load_error)
 
+        is_v3 = self._is_v3_metadata(metadata)
+        expected_sha256 = metadata.get("recommended_model_sha256") or artifacts_cfg.get(
+            "recommended_model_sha256"
+        )
+        if is_v3:
+            if (
+                not isinstance(expected_sha256, str)
+                or len(expected_sha256.strip()) != 64
+                or any(ch not in "0123456789abcdefABCDEF" for ch in expected_sha256.strip())
+            ):
+                self._load_error = (
+                    "V3 model metadata is missing a valid recommended_model_sha256 checksum"
+                )
+                raise ModelNotLoadedError(self._load_error)
+
+        if isinstance(expected_sha256, str) and expected_sha256.strip():
+            actual_sha256 = compute_file_sha256(model_path)
+            if actual_sha256.lower() != expected_sha256.strip().lower():
+                self._load_error = (
+                    f"Model artifact SHA-256 mismatch for '{primary_filename}' "
+                    f"(expected {expected_sha256.strip().lower()}, got {actual_sha256.lower()})"
+                )
+                raise ModelNotLoadedError(self._load_error)
+
         try:
             loaded_obj = joblib.load(model_path)
         except Exception as exc:
@@ -108,18 +147,90 @@ class OpportunityScoringService:
             self._load_error = "Model pipeline feature_names_in_ does not match metadata feature_columns"
             raise ModelNotLoadedError(self._load_error)
 
+        if is_v3:
+            v3_struct_error = self._validate_v3_pipeline_structure(loaded_obj, feature_columns)
+            if v3_struct_error is not None:
+                self._load_error = v3_struct_error
+                raise ModelNotLoadedError(self._load_error)
+
         self._metadata = metadata
         self._pipeline = loaded_obj
         self._load_error = None
+
+    def _is_v3_metadata(self, metadata: Dict[str, Any]) -> bool:
+        return self._metadata_filename == "model_metadata_v3.json" or str(
+            metadata.get("model_version", "")
+        ).startswith("3.")
+
+    def _validate_v3_pipeline_structure(
+        self, loaded_obj: Pipeline, feature_columns: List[str]
+    ) -> Optional[str]:
+        if len(feature_columns) != 8:
+            return f"V3A requires exactly 8 external feature_columns, got {len(feature_columns)}"
+
+        pipeline_features = getattr(loaded_obj, "feature_names_in_", None)
+        if pipeline_features is None or list(pipeline_features) != list(feature_columns):
+            return "V3A pipeline feature_names_in_ missing or does not match 8 expected features"
+
+        feature_eng = loaded_obj.named_steps.get("feature_eng")
+        if not isinstance(feature_eng, DerivedOpportunityFeaturesV3):
+            return "V3A pipeline missing DerivedOpportunityFeaturesV3 step 'feature_eng'"
+
+        classifier = loaded_obj.named_steps.get("classifier")
+        if not isinstance(classifier, CalibratedClassifierCV):
+            return "V3A pipeline classifier must be CalibratedClassifierCV"
+
+        if getattr(classifier, "method", None) != "sigmoid":
+            return (
+                f"V3A CalibratedClassifierCV method must be 'sigmoid', "
+                f"got '{getattr(classifier, 'method', None)}'"
+            )
+
+        cal_folds = getattr(classifier, "calibrated_classifiers_", None)
+        if not cal_folds:
+            return "V3A CalibratedClassifierCV has no fitted calibrated_classifiers_"
+
+        for idx, cal_clf in enumerate(cal_folds):
+            fold_pipe = getattr(cal_clf, "estimator", None)
+            if not isinstance(fold_pipe, Pipeline):
+                return f"V3A calibration fold {idx} estimator is not a Pipeline"
+
+            preprocessor = fold_pipe.named_steps.get("preprocessor")
+            estimator = fold_pipe.named_steps.get("estimator")
+            if not isinstance(preprocessor, ColumnTransformer):
+                return f"V3A calibration fold {idx} missing ColumnTransformer 'preprocessor'"
+            if not isinstance(estimator, LogisticRegression):
+                return (
+                    f"V3A calibration fold {idx} estimator must be LogisticRegression, "
+                    f"got {type(estimator).__name__}"
+                )
+
+            num_trans = preprocessor.named_transformers_.get("num")
+            cat_trans = preprocessor.named_transformers_.get("cat")
+            if not isinstance(num_trans, Pipeline) or not any(
+                isinstance(step, SplineTransformer) for _, step in num_trans.steps
+            ):
+                return f"V3A calibration fold {idx} numeric pipeline missing SplineTransformer"
+            if not isinstance(cat_trans, Pipeline) or not any(
+                isinstance(step, OneHotEncoder) for _, step in cat_trans.steps
+            ):
+                return f"V3A calibration fold {idx} categorical pipeline missing OneHotEncoder"
+
+        return None
+
+    def _resolve_model_type_label(self) -> str:
+        clf = self._pipeline.named_steps.get("classifier") if self._pipeline is not None else None
+        if clf is not None and clf.__class__.__name__ not in ("Pipeline", "CalibratedClassifierCV"):
+            return clf.__class__.__name__
+        if isinstance(self._metadata, dict) and self._metadata.get("recommended_model_type"):
+            return str(self._metadata["recommended_model_type"])
+        return "RandomForestClassifier"
 
     def get_model_info(self) -> Dict[str, Any]:
         if not self.is_loaded or self._metadata is None or self._pipeline is None:
             raise ModelNotLoadedError(self._load_error or "Model artifact is not loaded")
 
-        clf = self._pipeline.named_steps.get("classifier")
-        model_type = clf.__class__.__name__ if clf is not None else str(
-            self._metadata.get("recommended_model_type", "RandomForestClassifier")
-        )
+        model_type = self._resolve_model_type_label()
 
         raw_hyper = self._metadata.get("selected_hyperparameters", {})
         hyperparameters = (
@@ -152,6 +263,8 @@ class OpportunityScoringService:
             "ndcg_at_3",
             "log_loss",
             "brier_score",
+            "ece",
+            "mce",
             "ranking",
         )
         training_metrics: Dict[str, Any] = {
@@ -165,6 +278,14 @@ class OpportunityScoringService:
             training_metrics["slice_test_summary"] = self._metadata["slice_test_summary"]
         if isinstance(self._metadata.get("feature_observed_ranges"), dict):
             training_metrics["feature_observed_ranges"] = self._metadata["feature_observed_ranges"]
+        if self._metadata.get("calibration_method") is not None:
+            training_metrics["calibration_method"] = self._metadata["calibration_method"]
+        if isinstance(self._metadata.get("derived_features_inside_pipeline"), list):
+            training_metrics["derived_features_inside_pipeline"] = self._metadata[
+                "derived_features_inside_pipeline"
+            ]
+        if isinstance(self._metadata.get("preprocessing_summary"), dict):
+            training_metrics["preprocessing_summary"] = self._metadata["preprocessing_summary"]
 
         disclaimer = self._metadata.get("score_disclaimer") or (
             "Model dilatih pada dataset sintetis untuk eksperimen backhaul. "
@@ -279,8 +400,7 @@ class OpportunityScoringService:
         for idx, item in enumerate(scored, start=1):
             item.rank = idx
 
-        clf = self._pipeline.named_steps.get("classifier")
-        model_type = clf.__class__.__name__ if clf is not None else "RandomForestClassifier"
+        model_type = self._resolve_model_type_label()
 
         return {
             "model_version": self._metadata.get("model_version", "1.0.0"),
@@ -296,3 +416,4 @@ class OpportunityScoringService:
 
 scoring_service = OpportunityScoringService(metadata_filename="model_metadata_v1.json")
 scoring_service_v2 = OpportunityScoringService(metadata_filename="model_metadata_v2.json")
+scoring_service_v3 = OpportunityScoringService(metadata_filename="model_metadata_v3.json")

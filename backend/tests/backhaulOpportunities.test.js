@@ -232,9 +232,11 @@ describe("Nexus Opportunity Engine — Backhaul Express Integration", () => {
       if (
         req.method === "POST" &&
         (req.url === "/api/opportunities/score" ||
-          req.url === "/api/opportunities/score?version=v2")
+          req.url === "/api/opportunities/score?version=v2" ||
+          req.url === "/api/opportunities/score?version=v3")
       ) {
         const isV2 = req.url === "/api/opportunities/score?version=v2";
+        const isV3 = req.url === "/api/opportunities/score?version=v3";
         capturedAiEndpoints.push(req.url);
 
         let rawBody = "";
@@ -242,13 +244,21 @@ describe("Nexus Opportunity Engine — Backhaul Express Integration", () => {
           rawBody += chunk;
         });
         req.on("end", () => {
-          if (mockAiMode === "error_503" || (isV2 && mockAiMode === "v2_error_503")) {
+          if (
+            mockAiMode === "error_503" ||
+            (isV2 && mockAiMode === "v2_error_503") ||
+            (isV3 && mockAiMode === "v3_error_503")
+          ) {
             res.writeHead(503, { "Content-Type": "application/json" });
             res.end(
               JSON.stringify({
                 detail: {
                   code: "MODEL_UNAVAILABLE",
-                  message: isV2 ? "V2 model not loaded" : "Model not loaded",
+                  message: isV3
+                    ? "V3 model not loaded"
+                    : isV2
+                      ? "V2 model not loaded"
+                      : "Model not loaded",
                 },
               })
             );
@@ -260,25 +270,35 @@ describe("Nexus Opportunity Engine — Backhaul Express Integration", () => {
 
           // Score deterministically using candidate features so tests verify exact ranking & mapping
           const scored = parsed.candidates.map((cand) => {
-            const rawScore = isV2
+            const rawScore = isV3
               ? Math.min(
                   0.99,
                   Math.max(
                     0.05,
-                    0.22 * cand.weight_utilization_ratio +
-                      0.015 * Math.min(cand.delivery_deadline_slack_hours, 12) +
-                      0.06
+                    0.32 * cand.weight_utilization_ratio +
+                      0.02 * Math.min(cand.delivery_deadline_slack_hours, 12) +
+                      0.1
                   )
                 )
-              : Math.min(
-                  0.99,
-                  Math.max(
-                    0.05,
-                    0.45 * cand.weight_utilization_ratio +
-                      0.03 * Math.min(cand.delivery_deadline_slack_hours, 12) +
-                      0.15
+              : isV2
+                ? Math.min(
+                    0.99,
+                    Math.max(
+                      0.05,
+                      0.22 * cand.weight_utilization_ratio +
+                        0.015 * Math.min(cand.delivery_deadline_slack_hours, 12) +
+                        0.06
+                    )
                   )
-                );
+                : Math.min(
+                    0.99,
+                    Math.max(
+                      0.05,
+                      0.45 * cand.weight_utilization_ratio +
+                        0.03 * Math.min(cand.delivery_deadline_slack_hours, 12) +
+                        0.15
+                    )
+                  );
             return {
               candidate_id: cand.candidate_id,
               opportunity_suitability_score: Number(rawScore.toFixed(6)),
@@ -301,10 +321,12 @@ describe("Nexus Opportunity Engine — Backhaul Express Integration", () => {
           res.end(
             JSON.stringify({
               success: true,
-              model_version: isV2 ? "2.0.0" : "1.0.0",
-              model_type: isV2
-                ? "HistGradientBoostingClassifier"
-                : "RandomForestClassifier",
+              model_version: isV3 ? "3.0.0" : isV2 ? "2.0.0" : "1.0.0",
+              model_type: isV3
+                ? "LogisticRegression (sigmoid_calibrated)"
+                : isV2
+                  ? "HistGradientBoostingClassifier"
+                  : "RandomForestClassifier",
               dataset_type: "synthetic",
               scoring_semantics: "opportunity_suitability_score",
               warnings: [],
@@ -877,7 +899,7 @@ describe("Nexus Opportunity Engine — Backhaul Express Integration", () => {
       assert.equal(resV2.model_type, "HistGradientBoostingClassifier");
 
       // 3. Konfigurasi invalid -> ditolak eksplisit tanpa memanggil endpoint apa pun
-      process.env.AI_ENGINE_MODEL_VERSION = "v3";
+      process.env.AI_ENGINE_MODEL_VERSION = "v4";
       capturedAiEndpoints.length = 0;
       await assert.rejects(
         () => scoreBackhaulOpportunities(sampleCandidate, { baseUrl: mockAiBaseUrl }),
@@ -1188,6 +1210,176 @@ describe("Nexus Opportunity Engine — Backhaul Express Integration", () => {
       assert.equal(onlyV2.data.recommendations.length, 2);
       assert.ok(
         onlyV2.data.recommendations.every((r) => r.model_version === "2.0.0")
+      );
+    } finally {
+      mockAiMode = "ok";
+      delete process.env.AI_ENGINE_MODEL_VERSION;
+    }
+  });
+
+  it("V3A Opt-in Integrasi: v1/v2/v3 routing, error v3 tanpa fallback, simpan 3.0.0, dan pisah ranking antarversi", async () => {
+    const sampleCandidate = [
+      {
+        candidate_id: "v3-optin-001",
+        weight_utilization_ratio: 0.666667,
+        volume_utilization_ratio: 0.666667,
+        turnaround_time_hours: 4.0,
+        pickup_to_departure_buffer_hours: 2.0,
+        estimated_return_duration_hours: 4.0,
+        delivery_deadline_slack_hours: 16.0,
+        has_vehicle_preference: 1,
+        vehicle_inspection_status: "unknown",
+      },
+    ];
+
+    try {
+      // 1. Environment kosong / whitespace -> default v1
+      process.env.AI_ENGINE_MODEL_VERSION = "   ";
+      assert.equal(getAiEngineModelVersion(), "v1");
+      mockAiMode = "ok";
+      capturedAiEndpoints.length = 0;
+
+      const resEmptyEnv = await scoreBackhaulOpportunities(sampleCandidate, {
+        baseUrl: mockAiBaseUrl,
+      });
+      assert.deepEqual(capturedAiEndpoints, ["/api/opportunities/score"]);
+      assert.equal(resEmptyEnv.model_version, "1.0.0");
+      assert.equal(resEmptyEnv.model_type, "RandomForestClassifier");
+
+      // 2. Explicit v1 -> V1
+      process.env.AI_ENGINE_MODEL_VERSION = "v1";
+      capturedAiEndpoints.length = 0;
+      const resV1 = await scoreBackhaulOpportunities(sampleCandidate, {
+        baseUrl: mockAiBaseUrl,
+      });
+      assert.deepEqual(capturedAiEndpoints, ["/api/opportunities/score"]);
+      assert.equal(resV1.model_version, "1.0.0");
+
+      // 3. Explicit v2 -> V2
+      process.env.AI_ENGINE_MODEL_VERSION = "v2";
+      capturedAiEndpoints.length = 0;
+      const resV2 = await scoreBackhaulOpportunities(sampleCandidate, {
+        baseUrl: mockAiBaseUrl,
+      });
+      assert.deepEqual(capturedAiEndpoints, [
+        "/api/opportunities/score?version=v2",
+      ]);
+      assert.equal(resV2.model_version, "2.0.0");
+
+      // 4. Explicit v3 -> V3A (?version=v3)
+      process.env.AI_ENGINE_MODEL_VERSION = "v3";
+      assert.equal(getAiEngineModelVersion(), "v3");
+      capturedAiEndpoints.length = 0;
+      const resV3 = await scoreBackhaulOpportunities(sampleCandidate, {
+        baseUrl: mockAiBaseUrl,
+      });
+      assert.deepEqual(capturedAiEndpoints, [
+        "/api/opportunities/score?version=v3",
+      ]);
+      assert.equal(resV3.model_version, "3.0.0");
+      assert.equal(
+        resV3.model_type,
+        "LogisticRegression (sigmoid_calibrated)"
+      );
+
+      // 5. Error V3 -> gagal eksplisit tanpa fallback ke V1/V2
+      mockAiMode = "v3_error_503";
+      capturedAiEndpoints.length = 0;
+      await assert.rejects(
+        () =>
+          scoreBackhaulOpportunities(sampleCandidate, {
+            baseUrl: mockAiBaseUrl,
+          }),
+        (err) =>
+          err instanceof AiEngineError &&
+          err.code === "AI_ENGINE_BAD_RESPONSE" &&
+          err.statusCode === 503
+      );
+      assert.deepEqual(capturedAiEndpoints, [
+        "/api/opportunities/score?version=v3",
+      ]);
+
+      capturedAiEndpoints.length = 0;
+      const v3DownScanRes = await fetch(
+        `${baseUrl}/api/ai/opportunities/backhaul/scan`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: provACookie },
+          body: JSON.stringify({}),
+        }
+      );
+      const v3DownScanBody = await v3DownScanRes.json();
+      assert.equal(v3DownScanRes.status, 200);
+      assert.equal(v3DownScanBody.data.ai_available, false);
+      assert.equal(v3DownScanBody.data.ai_status, "unavailable");
+      assert.equal(v3DownScanBody.data.requested_model_selector, "v3");
+      assert.deepEqual(capturedAiEndpoints, [
+        "/api/opportunities/score?version=v3",
+      ]);
+
+      // 6. Scan sukses menggunakan V3 -> menyimpan model_version '3.0.0' & model_type aktual,
+      //    lalu pembacaan list memisahkan ranking '3.0.0' vs historis '1.0.0'
+      mockAiMode = "ok";
+      capturedAiEndpoints.length = 0;
+      const v3ScanRes = await fetch(
+        `${baseUrl}/api/ai/opportunities/backhaul/scan`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: provACookie },
+          body: JSON.stringify({}),
+        }
+      );
+      const v3ScanBody = await v3ScanRes.json();
+      assert.equal(v3ScanRes.status, 200);
+      assert.deepEqual(capturedAiEndpoints, [
+        "/api/opportunities/score?version=v3",
+      ]);
+      assert.equal(v3ScanBody.data.model_version, "3.0.0");
+      assert.equal(
+        v3ScanBody.data.model_type,
+        "LogisticRegression (sigmoid_calibrated)"
+      );
+      assert.equal(v3ScanBody.data.recommendations.length, 2);
+
+      const pool = getDatabasePool();
+      const dbV3Res = await pool.query(
+        "SELECT status, model_version, explanation FROM ai_recommendations WHERE trip_id = $1 AND model_version = '3.0.0'",
+        [provATrip1Id]
+      );
+      assert.equal(dbV3Res.rowCount, 2);
+      assert.ok(
+        dbV3Res.rows.every(
+          (r) =>
+            r.explanation.model_type ===
+            "LogisticRegression (sigmoid_calibrated)"
+        )
+      );
+
+      const listMixedV3 = await (
+        await fetch(`${baseUrl}/api/ai/opportunities/backhaul`, {
+          headers: { Cookie: provACookie },
+        })
+      ).json();
+      assert.equal(listMixedV3.data.ranking_mode, "separated_by_model_version");
+      assert.equal(
+        listMixedV3.data.cross_version_score_comparison_blocked,
+        true
+      );
+      assert.deepEqual(listMixedV3.data.model_versions_present, [
+        "3.0.0",
+        "1.0.0",
+      ]);
+
+      const onlyV3 = await (
+        await fetch(
+          `${baseUrl}/api/ai/opportunities/backhaul?modelVersion=3.0.0`,
+          { headers: { Cookie: provACookie } }
+        )
+      ).json();
+      assert.equal(onlyV3.data.ranking_mode, "single_model_version");
+      assert.equal(onlyV3.data.recommendations.length, 2);
+      assert.ok(
+        onlyV3.data.recommendations.every((r) => r.model_version === "3.0.0")
       );
     } finally {
       mockAiMode = "ok";

@@ -12,13 +12,18 @@ from app.services.opportunity_scoring_service import (
     OpportunityScoringService,
     scoring_service,
     scoring_service_v2,
+    scoring_service_v3,
 )
 
 router = APIRouter(tags=["Opportunities"])
 
 
-def _resolve_service(version: Literal["v1", "v2"]) -> OpportunityScoringService:
-    return scoring_service_v2 if version == "v2" else scoring_service
+def _resolve_service(version: Literal["v1", "v2", "v3"]) -> OpportunityScoringService:
+    if version == "v3":
+        return scoring_service_v3
+    if version == "v2":
+        return scoring_service_v2
+    return scoring_service
 
 
 def _score_with_service(
@@ -68,9 +73,9 @@ def _model_info_with_service(
 )
 def score_opportunities(
     payload: OpportunityScoreRequest,
-    version: Literal["v1", "v2"] = Query(
+    version: Literal["v1", "v2", "v3"] = Query(
         default="v1",
-        description="Versi model Nexus Opportunity Engine yang digunakan ('v1' default atau 'v2').",
+        description="Versi model Nexus Opportunity Engine yang digunakan ('v1' default, 'v2', atau 'v3').",
     ),
 ) -> OpportunityScoreResponse:
     return _score_with_service(_resolve_service(version), payload)
@@ -89,19 +94,32 @@ def score_opportunities_v2(payload: OpportunityScoreRequest) -> OpportunityScore
     return _score_with_service(scoring_service_v2, payload)
 
 
+@router.post(
+    "/v3/score",
+    response_model=OpportunityScoreResponse,
+    summary="Score & Rank Eligible Backhaul Candidates (V3A)",
+    description=(
+        "Endpoint khusus Nexus Opportunity Engine V3A (dataset V3A terkalibrasi dengan fitur turunan "
+        "di dalam pipeline & metadata-driven OOD). Tetap mempertahankan kontrak 8 fitur."
+    ),
+)
+def score_opportunities_v3(payload: OpportunityScoreRequest) -> OpportunityScoreResponse:
+    return _score_with_service(scoring_service_v3, payload)
+
+
 @router.get(
     "/model-info",
     response_model=OpportunityModelInfoResponse,
     summary="Opportunity Engine Model Metadata",
     description=(
-        "Mengembalikan metadata model yang sedang dimuat (default 'v1', opsional ?version=v2), "
+        "Mengembalikan metadata model yang sedang dimuat (default 'v1', opsional ?version=v2|v3), "
         "daftar fitur, hyperparameter terpilih, serta metrik evaluasi pada dataset sintetis."
     ),
 )
 def get_model_info(
-    version: Literal["v1", "v2"] = Query(
+    version: Literal["v1", "v2", "v3"] = Query(
         default="v1",
-        description="Versi model Nexus Opportunity Engine yang diperiksa ('v1' default atau 'v2').",
+        description="Versi model Nexus Opportunity Engine yang diperiksa ('v1' default, 'v2', atau 'v3').",
     ),
 ) -> OpportunityModelInfoResponse:
     return _model_info_with_service(_resolve_service(version))
@@ -118,3 +136,16 @@ def get_model_info(
 )
 def get_model_info_v2() -> OpportunityModelInfoResponse:
     return _model_info_with_service(scoring_service_v2)
+
+
+@router.get(
+    "/v3/model-info",
+    response_model=OpportunityModelInfoResponse,
+    summary="Opportunity Engine V3A Model Metadata",
+    description=(
+        "Mengembalikan metadata model V3A, termasuk fitur turunan, metode kalibrasi, "
+        "feature_observed_ranges, slice metrics, dan metrik evaluasi pada dataset sintetis V3A."
+    ),
+)
+def get_model_info_v3() -> OpportunityModelInfoResponse:
+    return _model_info_with_service(scoring_service_v3)

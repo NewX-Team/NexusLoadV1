@@ -73,3 +73,21 @@ Dari dalam folder `ai-engine/`:
 .venv/bin/python3 scripts/generate_synthetic_dataset_v2.py
 .venv/bin/python3 scripts/validate_synthetic_dataset_v2.py
 ```
+
+---
+
+# Nexus Opportunity Engine — Synthetic Dataset Documentation (V3A)
+
+Dataset V3A (`opportunity_eligible_v3.csv`, `opportunity_ineligible_v3.csv`, `dataset_metadata_v3.json`) dibuat terpisah untuk meningkatkan validitas eksperimen tanpa mengubah V1, V2, maupun kontrak 8 fitur Express:
+
+- **Skala & Reproduktibilitas**: **15.000 baris eligible** (`3.355` grup, split 70/15/15 bebas leakage, seed `20261207`) + **1.500 baris ineligible**.
+- **Penyelarasan Operasional**: `63.39%` baris memakai `pickup_to_departure_buffer_hours = 2.0` (sesuai default aplikasi Express), `25.37%` mencakup *tight relative deadline slack* (`< 0.25`), dan `28.59%` mencakup *ultra-low utilization* (`< 0.12`).
+- **De-dominasi Label & Konteks Grup**: Menjenuhkan bonus deadline di atas `rel_slack >= 0.80` (`single_slack_roc_auc = 0.6111` vs `0.7041` di V2), memperkuat interaksi operasional, dan mengelompokkan kandidat kompetitif yang mirip dalam satu `scenario_group_id`.
+- **Keterbatasan**: Label `opportunity_suitability` tetap merupakan simulasi utilitas + noise Gaussian (`sigma = 0.55`), **bukan** probabilitas booking nyata atau ukuran profitabilitas.
+
+Menjalankan generator & validator V3A:
+
+```bash
+.venv/bin/python3 scripts/generate_synthetic_dataset_v3.py
+.venv/bin/python3 scripts/validate_synthetic_dataset_v3.py
+```
