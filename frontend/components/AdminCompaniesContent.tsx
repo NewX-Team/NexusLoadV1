@@ -14,6 +14,7 @@ import {
 } from "@/lib/api/admin";
 import { openAuthorizedDocument } from "@/lib/api/company";
 
+
 type AdminGateState =
   | { status: "loading" }
   | { status: "forbidden"; message: string }
