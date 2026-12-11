@@ -1,0 +1,240 @@
+{
+  "dataset_version": "3.1.0",
+  "generator_version": "generate_synthetic_dataset_v3b.py@3.1.0",
+  "master_seed": 20261211,
+  "ineligible_seed": 20261212,
+  "target_column": "opportunity_suitability",
+  "target_semantics": "simulated_operational_suitability",
+  "simulation_disclaimer": "Synthetic dataset V3B generated locally for Nexus Opportunity Engine V3B model development. Target 'opportunity_suitability' represents simulated_operational_suitability computed from a documented mathematical latent-utility function + Gaussian noise (sigma=0.55); it is NOT real booking probability, NOT real customer acceptance probability, NOT actual company profit, and NOT real-world operational success probability.",
+  "known_limitations": [
+    "Labels are simulated from mathematical latent utility + Gaussian noise, not real historical dispatch/booking outcomes.",
+    "estimated_return_duration_hours uses Trip 1 planned duration as a pre-arrival return proxy without live traffic.",
+    "Regime proportions are deliberately enriched across extremes and compound hazards rather than natural dispatch frequency."
+  ],
+  "ml_feature_columns": [
+    "weight_utilization_ratio",
+    "volume_utilization_ratio",
+    "turnaround_time_hours",
+    "pickup_to_departure_buffer_hours",
+    "estimated_return_duration_hours",
+    "delivery_deadline_slack_hours",
+    "has_vehicle_preference",
+    "vehicle_inspection_status"
+  ],
+  "additional_columns": {
+    "scenario_profile": "Non-feature audit tag identifying the ordinary, boundary, or compound-risk sampling profile used to generate the synthetic candidate."
+  },
+  "derived_features_planned_for_pipeline": [
+    "relative_deadline_slack",
+    "utilization_mean",
+    "utilization_imbalance",
+    "max_utilization_ratio"
+  ],
+  "size_justification": "18,000 eligible rows (~4,000 atomic scenario groups of 4-5 candidates) ensures each 15% Validation/Test split (~2,700 rows) retains meaningful statistical power across all expanded boundaries (turnaround up to 72h, slack 0-0.5h, near-full >=0.94, imbalance >=0.50) and 6 multi-risk compound scenarios.",
+  "eligible_stats": {
+    "total_rows": 18000,
+    "total_groups": 4006,
+    "positive_count": 7076,
+    "negative_count": 10924,
+    "positive_rate": 0.393111,
+    "splits": {
+      "train": {
+        "groups": 2806,
+        "rows": 12614,
+        "positives": 4947,
+        "negatives": 7667
+      },
+      "validation": {
+        "groups": 600,
+        "rows": 2690,
+        "positives": 1063,
+        "negatives": 1627
+      },
+      "test": {
+        "groups": 600,
+        "rows": 2696,
+        "positives": 1066,
+        "negatives": 1630
+      }
+    }
+  },
+  "ineligible_stats": {
+    "total_rows": 1800,
+    "reason_counts": {
+      "WEIGHT_OVERLOAD": 164,
+      "VOLUME_OVERLOAD": 164,
+      "ROUTE_MISMATCH": 164,
+      "PICKUP_BEFORE_FIRST_TRIP_ARRIVAL": 164,
+      "PICKUP_AFTER_OR_TOO_CLOSE_TO_RETURN_DEPARTURE": 164,
+      "INSUFFICIENT_TURNAROUND_TIME": 164,
+      "DEADLINE_EXCEEDED": 164,
+      "VEHICLE_NOT_ACTIVE": 163,
+      "VEHICLE_NOT_ROADWORTHY": 163,
+      "VEHICLE_TYPE_MISMATCH": 163,
+      "CARGO_NOT_ALLOWED": 163
+    }
+  },
+  "feature_ranges": {
+    "weight_utilization_ratio": {
+      "min": 0.01,
+      "p1": 0.013548,
+      "p50": 0.557722,
+      "p99": 0.998015,
+      "max": 1.0
+    },
+    "volume_utilization_ratio": {
+      "min": 0.01,
+      "p1": 0.021388,
+      "p50": 0.567094,
+      "p99": 1.0,
+      "max": 1.0
+    },
+    "turnaround_time_hours": {
+      "min": 1.0,
+      "p1": 1.016667,
+      "p50": 10.466667,
+      "p99": 70.85,
+      "max": 72.0
+    },
+    "pickup_to_departure_buffer_hours": {
+      "min": 0.5,
+      "p1": 0.55,
+      "p50": 2.0,
+      "p99": 10.866667,
+      "max": 12.0
+    },
+    "estimated_return_duration_hours": {
+      "min": 1.533333,
+      "p1": 2.066667,
+      "p50": 11.983333,
+      "p99": 53.233333,
+      "max": 59.7
+    },
+    "delivery_deadline_slack_hours": {
+      "min": 0.0,
+      "p1": 0.016667,
+      "p50": 5.5,
+      "p99": 72.0,
+      "max": 72.0
+    },
+    "has_vehicle_preference": {
+      "min": 0.0,
+      "p1": 0.0,
+      "p50": 1.0,
+      "p99": 1.0,
+      "max": 1.0
+    }
+  },
+  "inspection_counts": {
+    "fit": 9526,
+    "unknown": 4281,
+    "needs_attention": 4193
+  },
+  "scenario_coverage_counts": {
+    "turnaround_1_to_2_5h": 3828,
+    "turnaround_24_to_72h": 4429,
+    "turnaround_above_36h": 3374,
+    "slack_0_to_0_5h": 3364,
+    "rel_slack_below_0_08": 3885,
+    "rel_slack_below_0_15": 5632,
+    "rel_slack_below_0_25": 6866,
+    "tight_slack_short_trip_6h": 1541,
+    "tight_slack_long_trip_12h": 2805,
+    "pickup_buffer_2h": 8499,
+    "ultra_low_fill_below_0_12": 4453,
+    "near_full_0_94_to_1_00": 3336,
+    "weight_volume_imbalance_0_50": 2581,
+    "compound_tight_deadline_long_turnaround": 1585,
+    "compound_tight_deadline_short_turnaround": 1470,
+    "compound_near_full_needs_attention": 1095,
+    "compound_high_util_long_trip": 1907,
+    "compound_imbalance_tight_deadline": 1086,
+    "compound_low_util_long_turnaround": 1135
+  },
+  "scenario_coverage_shares": {
+    "turnaround_1_to_2_5h": 0.2127,
+    "turnaround_24_to_72h": 0.2461,
+    "turnaround_above_36h": 0.1874,
+    "slack_0_to_0_5h": 0.1869,
+    "rel_slack_below_0_08": 0.2158,
+    "rel_slack_below_0_15": 0.3129,
+    "rel_slack_below_0_25": 0.3814,
+    "tight_slack_short_trip_6h": 0.0856,
+    "tight_slack_long_trip_12h": 0.1558,
+    "pickup_buffer_2h": 0.4722,
+    "ultra_low_fill_below_0_12": 0.2474,
+    "near_full_0_94_to_1_00": 0.1853,
+    "weight_volume_imbalance_0_50": 0.1434,
+    "compound_tight_deadline_long_turnaround": 0.0881,
+    "compound_tight_deadline_short_turnaround": 0.0817,
+    "compound_near_full_needs_attention": 0.0608,
+    "compound_high_util_long_trip": 0.1059,
+    "compound_imbalance_tight_deadline": 0.0603,
+    "compound_low_util_long_turnaround": 0.0631
+  },
+  "label_generation_parameters": {
+    "target_column": "opportunity_suitability",
+    "target_semantics": "simulated_operational_suitability",
+    "intercept": 0.65,
+    "gaussian_noise_std": 0.55,
+    "inspection_terms": {
+      "fit": 0.65,
+      "unknown": -0.15,
+      "needs_attention": -1.45
+    },
+    "vehicle_preference_bonus": 0.2,
+    "utilization_terms": {
+      "optimal_center": 0.68,
+      "quadratic_spread_coef": -5.2,
+      "ultra_low_exp_coef": -1.85,
+      "ultra_low_decay_rate": 11.0,
+      "high_util_threshold": 0.86,
+      "high_util_slope": -5.8,
+      "near_full_max_threshold": 0.94,
+      "near_full_max_slope": -28.0,
+      "imbalance_linear_slope": -1.5,
+      "severe_imbalance_threshold": 0.45,
+      "severe_imbalance_extra_slope": -1.75
+    },
+    "turnaround_terms": {
+      "short_rush_exp_coef": -2.35,
+      "short_rush_decay_rate": 0.9,
+      "idle_start_hours": 12.0,
+      "idle_12_to_24_slope": -0.075,
+      "idle_above_24_extra_slope": -0.06
+    },
+    "pickup_buffer_terms": {
+      "tight_buffer_exp_coef": -0.95,
+      "tight_buffer_decay_rate": 1.1,
+      "staging_above_6h_slope": -0.04
+    },
+    "deadline_terms": {
+      "rel_slack_saturation_cap": 0.8,
+      "rel_slack_linear_bonus": 0.45,
+      "abs_slack_log_cap": 1.5,
+      "abs_slack_log_bonus": 0.12,
+      "tight_rel_exp_coef": -2.35,
+      "tight_rel_decay_rate": 6.5,
+      "tight_abs_exp_coef": -1.35,
+      "tight_abs_decay_rate": 2.2,
+      "long_trip_tight_rel_penalty": -0.5
+    },
+    "interaction_terms": {
+      "sweet_util_healthy_turn_bonus": 0.8,
+      "tight_slack_rush_long_trip_penalty": -1.2,
+      "heavy_load_tight_buffer_penalty": -0.8,
+      "imbalance_rush_turnaround_penalty": -0.9,
+      "severe_imbalance_tight_slack_penalty": -0.6,
+      "needs_attention_long_trip_20h_penalty": -0.6,
+      "needs_attention_high_util_85_penalty": -0.55,
+      "needs_attention_near_full_94_penalty": -0.45,
+      "needs_attention_tight_slack_penalty": -0.55
+    }
+  },
+  "leakage_validation_results": {
+    "scenario_group_overlap": 0,
+    "trip_group_overlap": 0,
+    "shipment_group_overlap": 0,
+    "exact_feature_row_overlap": 0
+  }
+}
