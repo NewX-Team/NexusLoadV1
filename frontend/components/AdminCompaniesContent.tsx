@@ -53,6 +53,13 @@ const DOC_STATUS_BADGE: Record<string, string> = {
     "bg-rose-50 text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800",
 };
 
+function formatAdminDateOnly(value?: string | null): string {
+  if (!value) return "-";
+  const parsed = new Date(`${value}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return parsed.toLocaleDateString("id-ID", { dateStyle: "medium" });
+}
+
 export function AdminCompaniesContent() {
   const router = useRouter();
   const [gateState, setGateState] = useState<AdminGateState>({
@@ -488,7 +495,10 @@ export function AdminCompaniesContent() {
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedDetail(null)}
+                onClick={() => {
+                  setSelectedDetail(null);
+                  setInspectingVehicle(null);
+                }}
                 className="cursor-pointer rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800"
                 aria-label="Tutup modal"
               >
@@ -538,10 +548,22 @@ export function AdminCompaniesContent() {
 
               <div className="space-y-3">
                 <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                  Dokumen Legalitas ({selectedDetail.documents.length})
+                  Dokumen Legalitas (
+                  {Array.isArray(selectedDetail.documents)
+                    ? selectedDetail.documents.length
+                    : "?"}
+                  )
                 </h3>
 
-                {selectedDetail.documents.length === 0 ? (
+                {!Array.isArray(selectedDetail.documents) ? (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 dark:border-rose-900/70 dark:bg-rose-950/50 dark:text-rose-300"
+                  >
+                    Daftar dokumen legalitas tidak tersedia karena respons API
+                    tidak sesuai kontrak.
+                  </div>
+                ) : selectedDetail.documents.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-zinc-200 p-4 text-center text-xs text-zinc-500 dark:border-zinc-800">
                     Perusahaan belum mengunggah dokumen legalitas.
                   </p>
@@ -611,10 +633,23 @@ export function AdminCompaniesContent() {
 
               <div className="space-y-3">
                 <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                  Armada Kendaraan Perusahaan ({selectedDetail.vehicles.length})
+                  Armada Kendaraan Perusahaan (
+                  {Array.isArray(selectedDetail.vehicles)
+                    ? selectedDetail.vehicles.length
+                    : "?"}
+                  )
                 </h3>
 
-                {selectedDetail.vehicles.length === 0 ? (
+                {!Array.isArray(selectedDetail.vehicles) ? (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 dark:border-rose-900/70 dark:bg-rose-950/50 dark:text-rose-300"
+                  >
+                    Data armada kendaraan tidak tersedia karena respons API tidak
+                    sesuai kontrak (`vehicles` hilang atau bukan array).
+                    Pastikan backend Express berjalan dengan versi terbaru.
+                  </div>
+                ) : selectedDetail.vehicles.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-zinc-200 p-4 text-center text-xs text-zinc-500 dark:border-zinc-800">
                     Perusahaan belum mendaftarkan kendaraan.
                   </p>
@@ -641,14 +676,16 @@ export function AdminCompaniesContent() {
                           <p className="text-xs text-zinc-500 dark:text-zinc-400">
                             Inspeksi terakhir:{" "}
                             {veh.latest_inspection
-                              ? `${new Date(
-                                  `${veh.latest_inspection.inspection_date}T00:00:00`
-                                ).toLocaleDateString("id-ID", {
-                                  dateStyle: "medium",
-                                })} · Inspektur: ${
+                              ? `${formatAdminDateOnly(
+                                  veh.latest_inspection.inspection_date
+                                )} · Inspektur: ${
                                   veh.latest_inspection.inspected_by_username ||
                                   "-"
-                                } (${veh.inspections_count} riwayat)`
+                                } (${
+                                  typeof veh.inspections_count === "number"
+                                    ? veh.inspections_count
+                                    : 0
+                                } riwayat)`
                               : "Belum pernah diinspeksi"}
                           </p>
                         </div>
@@ -735,9 +772,11 @@ export function AdminCompaniesContent() {
             const refreshed = await fetchAdminCompanyDetail(
               selectedDetail.company.id
             );
-            if (refreshed.ok) {
-              setSelectedDetail(refreshed.data);
+            if (!refreshed.ok) {
+              setDetailError(refreshed.message);
+              return;
             }
+            setSelectedDetail(refreshed.data);
           }}
         />
       )}

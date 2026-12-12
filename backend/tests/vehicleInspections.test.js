@@ -762,4 +762,79 @@ describe("Nexus Load Super Admin Vehicle Inspection Management", () => {
     assert.equal(patchAttempt.status, 403);
     assert.equal(patchAttemptBody.error.code, "INSPECTION_STATUS_RESTRICTED");
   });
+
+  it("11. Perusahaan tanpa kendaraan mengembalikan vehicles: [] dan PATCH verification tetap menyertakan array vehicles", async () => {
+    const emptyUsername = `insp_empty_${runId}`;
+    const emptyEmail = `insp_empty_${runId}@example.com`;
+    const password = "StrongPassword123!";
+
+    const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: emptyUsername,
+        email: emptyEmail,
+        password,
+      }),
+    });
+    const regBody = await regRes.json();
+    assert.equal(regRes.status, 201);
+    createdUserIds.push(regBody.data.user.id);
+
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ identifier: emptyEmail, password }),
+    });
+    assert.equal(loginRes.status, 200);
+    const emptyCookie = extractCookie(loginRes);
+
+    const onboardRes = await fetch(`${baseUrl}/api/company/profile`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: emptyCookie,
+      },
+      body: JSON.stringify({
+        name: `PT Tanpa Armada ${runId}`,
+        industry_category: "Logistik & Transportasi",
+        address: "Jl. Kosong No. 9, Bandung",
+      }),
+    });
+    const onboardBody = await onboardRes.json();
+    assert.equal(onboardRes.status, 201);
+    const emptyCompanyId = onboardBody.data.company.id;
+    createdCompanyIds.push(emptyCompanyId);
+
+    const detailRes = await fetch(
+      `${baseUrl}/api/admin/companies/${emptyCompanyId}`,
+      { headers: { Cookie: superAdminCookie } }
+    );
+    const detailBody = await detailRes.json();
+    assert.equal(detailRes.status, 200);
+    assert.equal(detailBody.success, true);
+    assert.ok(Array.isArray(detailBody.data.documents));
+    assert.ok(Array.isArray(detailBody.data.vehicles));
+    assert.deepEqual(detailBody.data.vehicles, []);
+
+    // PATCH /api/admin/companies/:id/verification juga harus mengembalikan array vehicles
+    const rejectRes = await fetch(
+      `${baseUrl}/api/admin/companies/${companyId}/verification`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: superAdminCookie,
+        },
+        body: JSON.stringify({
+          decision: "rejected",
+          review_note: "Uji kontrak respons detail perusahaan",
+        }),
+      }
+    );
+    const rejectBody = await rejectRes.json();
+    assert.equal(rejectRes.status, 200);
+    assert.ok(Array.isArray(rejectBody.data.vehicles));
+    assert.equal(rejectBody.data.vehicles.length, 2);
+  });
 });

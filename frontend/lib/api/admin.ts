@@ -90,6 +90,218 @@ export interface AdminVehicleInspectionsData {
   inspections: VehicleInspectionRecord[];
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function normalizeOptionalString(value: unknown): string | null | undefined {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") return undefined;
+  return value;
+}
+
+function normalizeLatestInspection(
+  raw: unknown
+): { ok: true; value: AdminVehicleLatestInspection | null } | { ok: false } {
+  if (raw === null || raw === undefined) {
+    return { ok: true, value: null };
+  }
+
+  if (!isPlainRecord(raw)) {
+    return { ok: false };
+  }
+
+  if (
+    typeof raw.id !== "string" ||
+    typeof raw.inspection_date !== "string" ||
+    typeof raw.condition_status !== "string"
+  ) {
+    return { ok: false };
+  }
+
+  const findings = normalizeOptionalString(raw.findings);
+  const recommendedAction = normalizeOptionalString(raw.recommended_action);
+  const nextInspectionDate = normalizeOptionalString(raw.next_inspection_date);
+  const inspectedByUsername = normalizeOptionalString(raw.inspected_by_username);
+
+  if (
+    findings === undefined ||
+    recommendedAction === undefined ||
+    nextInspectionDate === undefined ||
+    inspectedByUsername === undefined
+  ) {
+    return { ok: false };
+  }
+
+  return {
+    ok: true,
+    value: {
+      id: raw.id,
+      inspection_date: raw.inspection_date,
+      condition_status: raw.condition_status as VehicleInspectionStatus,
+      findings,
+      recommended_action: recommendedAction,
+      next_inspection_date: nextInspectionDate,
+      inspected_by_username: inspectedByUsername,
+      created_at:
+        typeof raw.created_at === "string"
+          ? raw.created_at
+          : raw.inspection_date,
+    },
+  };
+}
+
+function normalizeAdminCompanyVehicle(
+  raw: unknown
+): { ok: true; value: AdminCompanyVehicle } | { ok: false } {
+  if (!isPlainRecord(raw)) {
+    return { ok: false };
+  }
+
+  if (
+    typeof raw.id !== "string" ||
+    !raw.id ||
+    typeof raw.plate_number !== "string" ||
+    !raw.plate_number ||
+    typeof raw.vehicle_type !== "string" ||
+    !raw.vehicle_type ||
+    typeof raw.status !== "string" ||
+    !raw.status ||
+    typeof raw.inspection_status !== "string" ||
+    !raw.inspection_status
+  ) {
+    return { ok: false };
+  }
+
+  const normalizedLatest = normalizeLatestInspection(raw.latest_inspection);
+  if (!normalizedLatest.ok) {
+    return { ok: false };
+  }
+
+  let inspectionsCount = normalizedLatest.value ? 1 : 0;
+  if (raw.inspections_count !== undefined && raw.inspections_count !== null) {
+    const parsedCount = Number(raw.inspections_count);
+    if (!Number.isFinite(parsedCount) || parsedCount < 0) {
+      return { ok: false };
+    }
+    inspectionsCount = Math.trunc(parsedCount);
+  }
+
+  const maxWeightKg = Number(raw.max_weight_kg);
+  const maxVolumeM3 = Number(raw.max_volume_m3);
+  if (!Number.isFinite(maxWeightKg) || !Number.isFinite(maxVolumeM3)) {
+    return { ok: false };
+  }
+
+  return {
+    ok: true,
+    value: {
+      id: raw.id,
+      company_id: typeof raw.company_id === "string" ? raw.company_id : "",
+      plate_number: raw.plate_number,
+      vehicle_type: raw.vehicle_type,
+      max_weight_kg: maxWeightKg,
+      max_volume_m3: maxVolumeM3,
+      allowed_cargo_types: Array.isArray(raw.allowed_cargo_types)
+        ? raw.allowed_cargo_types.filter(
+            (item): item is string => typeof item === "string"
+          )
+        : [],
+      status: raw.status as VehicleOperationalStatus,
+      inspection_status: raw.inspection_status as VehicleInspectionStatus,
+      created_at: typeof raw.created_at === "string" ? raw.created_at : "",
+      updated_at: typeof raw.updated_at === "string" ? raw.updated_at : "",
+      inspections_count: inspectionsCount,
+      latest_inspection: normalizedLatest.value,
+    },
+  };
+}
+
+export function normalizeAdminCompanyDetailData(
+  raw: unknown
+): { ok: true; data: AdminCompanyDetailData } | { ok: false; message: string } {
+  if (!isPlainRecord(raw)) {
+    return {
+      ok: false,
+      message:
+        "Respons detail perusahaan tidak valid: payload bukan objek JSON.",
+    };
+  }
+
+  if (
+    !isPlainRecord(raw.company) ||
+    typeof raw.company.id !== "string" ||
+    typeof raw.company.name !== "string"
+  ) {
+    return {
+      ok: false,
+      message:
+        "Respons detail perusahaan tidak valid: data profil perusahaan tidak lengkap.",
+    };
+  }
+
+  if (!Array.isArray(raw.documents)) {
+    return {
+      ok: false,
+      message:
+        "Respons detail perusahaan tidak valid: daftar dokumen legalitas (`documents`) tidak tersedia.",
+    };
+  }
+
+  if (!Array.isArray(raw.vehicles)) {
+    return {
+      ok: false,
+      message:
+        "Respons detail perusahaan tidak valid: daftar kendaraan (`vehicles`) tidak tersedia. Pastikan backend Express menjalankan versi terbaru.",
+    };
+  }
+
+  const normalizedVehicles: AdminCompanyVehicle[] = [];
+  for (const item of raw.vehicles) {
+    const normalized = normalizeAdminCompanyVehicle(item);
+    if (!normalized.ok) {
+      return {
+        ok: false,
+        message:
+          "Respons detail perusahaan tidak valid: format data kendaraan atau inspeksi tidak sesuai kontrak.",
+      };
+    }
+    normalizedVehicles.push(normalized.value);
+  }
+
+  return {
+    ok: true,
+    data: {
+      company: raw.company as AdminCompanyDetailData["company"],
+      documents: raw.documents as AdminCompanyDocument[],
+      vehicles: normalizedVehicles,
+    },
+  };
+}
+
+function validateCompanyDetailResult(
+  result: AuthApiResult<unknown>
+): AuthApiResult<AdminCompanyDetailData> {
+  if (!result.ok) {
+    return result;
+  }
+
+  const normalized = normalizeAdminCompanyDetailData(result.data);
+  if (!normalized.ok) {
+    return {
+      ok: false,
+      status: result.status,
+      code: "INVALID_RESPONSE_CONTRACT",
+      message: normalized.message,
+    };
+  }
+
+  return {
+    ...result,
+    data: normalized.data,
+  };
+}
+
 export interface RecordVehicleInspectionPayload {
   inspection_date: string;
   condition_status: OfficialVehicleInspectionResult;
@@ -127,43 +339,68 @@ export function fetchAdminCompanies(
   }>(path, { method: "GET", signal });
 }
 
-export function fetchAdminCompanyDetail(
+export async function fetchAdminCompanyDetail(
   companyId: string,
   signal?: AbortSignal
 ): Promise<AuthApiResult<AdminCompanyDetailData>> {
-  return authFetch<AdminCompanyDetailData>(`/api/admin/companies/${companyId}`, {
+  const result = await authFetch<unknown>(`/api/admin/companies/${companyId}`, {
     method: "GET",
     signal,
   });
+  return validateCompanyDetailResult(result);
 }
 
-export function verifyCompanyByAdmin(
+export async function verifyCompanyByAdmin(
   companyId: string,
   payload: {
     decision: "verified" | "rejected";
     review_note?: string;
   }
 ): Promise<AuthApiResult<AdminCompanyDetailData>> {
-  return authFetch<AdminCompanyDetailData>(
+  const result = await authFetch<unknown>(
     `/api/admin/companies/${companyId}/verification`,
     {
       method: "PATCH",
       body: payload,
     }
   );
+  return validateCompanyDetailResult(result);
 }
 
-export function fetchAdminVehicleInspections(
+export async function fetchAdminVehicleInspections(
   vehicleId: string,
   signal?: AbortSignal
 ): Promise<AuthApiResult<AdminVehicleInspectionsData>> {
-  return authFetch<AdminVehicleInspectionsData>(
+  const result = await authFetch<unknown>(
     `/api/admin/vehicles/${vehicleId}/inspections`,
     {
       method: "GET",
       signal,
     }
   );
+
+  if (!result.ok) {
+    return result;
+  }
+
+  if (
+    !isPlainRecord(result.data) ||
+    !isPlainRecord(result.data.vehicle) ||
+    !Array.isArray(result.data.inspections)
+  ) {
+    return {
+      ok: false,
+      status: result.status,
+      code: "INVALID_RESPONSE_CONTRACT",
+      message:
+        "Respons riwayat inspeksi kendaraan tidak sesuai kontrak API yang diharapkan.",
+    };
+  }
+
+  return {
+    ...result,
+    data: result.data as unknown as AdminVehicleInspectionsData,
+  };
 }
 
 export function recordAdminVehicleInspection(

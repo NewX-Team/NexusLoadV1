@@ -167,11 +167,13 @@ export async function getCompanyDetailForAdmin(companyId) {
 
   return {
     company,
-    documents: docsRes.rows.map((doc) => ({
-      ...doc,
-      download_url: `/api/admin/documents/${doc.id}/file`,
-    })),
-    vehicles,
+    documents: Array.isArray(docsRes.rows)
+      ? docsRes.rows.map((doc) => ({
+          ...doc,
+          download_url: `/api/admin/documents/${doc.id}/file`,
+        }))
+      : [],
+    vehicles: Array.isArray(vehicles) ? vehicles : [],
   };
 }
 

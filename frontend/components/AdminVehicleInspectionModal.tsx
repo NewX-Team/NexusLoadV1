@@ -180,8 +180,14 @@ export function AdminVehicleInspectionModal({
             </h3>
             <p className="text-xs text-zinc-600 dark:text-zinc-400">
               {vehicle.vehicle_type} · {companyName} ·{" "}
-              {vehicle.max_weight_kg.toLocaleString("id-ID")} kg /{" "}
-              {vehicle.max_volume_m3.toLocaleString("id-ID")} m³
+              {Number.isFinite(vehicle.max_weight_kg)
+                ? vehicle.max_weight_kg.toLocaleString("id-ID")
+                : "-"}{" "}
+              kg /{" "}
+              {Number.isFinite(vehicle.max_volume_m3)
+                ? vehicle.max_volume_m3.toLocaleString("id-ID")
+                : "-"}{" "}
+              m³
             </p>
             <div className="mt-2.5 flex flex-wrap items-center gap-2">
               <OperationalStatusBadge status={vehicle.status} />
