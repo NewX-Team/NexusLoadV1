@@ -1,8 +1,21 @@
 const DEFAULT_AI_ENGINE_URL = "http://127.0.0.1:8000";
 const DEFAULT_TIMEOUT_MS = 5000;
 export const DEFAULT_AI_ENGINE_MODEL_VERSION = "v1";
-export const ALLOWED_AI_ENGINE_MODEL_VERSIONS = ["v1", "v2", "v3"];
+export const ALLOWED_AI_ENGINE_MODEL_VERSIONS = ["v1", "v2", "v3", "v3b"];
 export const MAX_OPPORTUNITY_SCORE_BATCH_SIZE = 100;
+
+export const V3B_MODEL_VERSION = "3.1.0";
+export const V3B_SCORING_SEMANTICS = "opportunity_suitability_score";
+export const V3B_TARGET_SEMANTICS = "simulated_operational_suitability";
+export const V3B_RISK_FLAG_VERSION = "1.0.0";
+const ALLOWED_V3B_RISK_FLAG_CODES = new Set([
+  "INSPECTION_NEEDS_ATTENTION",
+  "TIGHT_DEADLINE_RISK",
+  "EXTREME_UTILIZATION_95PLUS",
+  "LONG_IDLE_TURNAROUND",
+  "WEIGHT_VOLUME_IMBALANCE",
+]);
+const ALLOWED_V3B_RISK_SEVERITIES = new Set(["low", "medium", "high", "critical"]);
 
 /**
  * Custom error untuk merepresentasikan kegagalan komunikasi ke AI Engine.
@@ -39,11 +52,11 @@ function getTimeoutMs() {
 }
 
 /**
- * Menentukan dan memvalidasi versi selector model AI Engine ('v1', 'v2', atau 'v3').
- * Jika tidak diatur, default tetap 'v1'. Nilai di luar 'v1'/'v2'/'v3' ditolak secara eksplisit.
+ * Menentukan dan memvalidasi versi selector model AI Engine ('v1', 'v2', 'v3', atau 'v3b').
+ * Jika tidak diatur, default tetap 'v1'. Nilai di luar daftar yang diizinkan ditolak secara eksplisit.
  *
  * @param {string | undefined | null} [explicitVersion]
- * @returns {"v1" | "v2" | "v3"}
+ * @returns {"v1" | "v2" | "v3" | "v3b"}
  */
 export function getAiEngineModelVersion(explicitVersion) {
   const rawValue =
@@ -93,13 +106,16 @@ export function getAiEngineModelVersion(explicitVersion) {
 }
 
 /**
- * Mengembalikan path endpoint scoring FastAPI sesuai selector versi model ('v1', 'v2', atau 'v3').
+ * Mengembalikan path endpoint scoring FastAPI sesuai selector versi model ('v1', 'v2', 'v3', atau 'v3b').
  *
- * @param {"v1" | "v2" | "v3"} [modelVersion]
+ * @param {"v1" | "v2" | "v3" | "v3b"} [modelVersion]
  * @returns {string}
  */
 export function getAiEngineScorePath(modelVersion) {
   const resolved = getAiEngineModelVersion(modelVersion);
+  if (resolved === "v3b") {
+    return "/api/opportunities/score?version=v3b";
+  }
   if (resolved === "v3") {
     return "/api/opportunities/score?version=v3";
   }
@@ -222,7 +238,42 @@ export async function checkAiEngineHealth() {
   return requestAiEngine("/api/health");
 }
 
-function validateScoreResponsePayload(data, sentIdsSet) {
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function validateV3bRiskFlag(flag) {
+  if (!isPlainObject(flag)) {
+    return false;
+  }
+  if (
+    typeof flag.code !== "string" ||
+    !ALLOWED_V3B_RISK_FLAG_CODES.has(flag.code)
+  ) {
+    return false;
+  }
+  if (
+    typeof flag.severity !== "string" ||
+    !ALLOWED_V3B_RISK_SEVERITIES.has(flag.severity)
+  ) {
+    return false;
+  }
+  if (typeof flag.title !== "string" || !flag.title.trim()) {
+    return false;
+  }
+  if (typeof flag.description !== "string" || !flag.description.trim()) {
+    return false;
+  }
+  if (!isPlainObject(flag.evidence) || !isPlainObject(flag.threshold)) {
+    return false;
+  }
+  if (flag.flag_version !== V3B_RISK_FLAG_VERSION) {
+    return false;
+  }
+  return true;
+}
+
+function validateScoreResponsePayload(data, sentIdsSet, selectedSelector = "v1") {
   if (
     !data ||
     typeof data !== "object" ||
@@ -238,6 +289,24 @@ function validateScoreResponsePayload(data, sentIdsSet) {
         code: "AI_ENGINE_INVALID_CONTRACT",
       }
     );
+  }
+
+  const isV3b = selectedSelector === "v3b";
+  if (isV3b) {
+    if (
+      data.model_version.trim() !== V3B_MODEL_VERSION ||
+      data.scoring_semantics !== V3B_SCORING_SEMANTICS ||
+      data.target_semantics !== V3B_TARGET_SEMANTICS ||
+      data.risk_flag_version !== V3B_RISK_FLAG_VERSION
+    ) {
+      throw new AiEngineError(
+        "AI Engine V3B score response is missing required V3B version or semantics metadata",
+        {
+          statusCode: 502,
+          code: "AI_ENGINE_INVALID_CONTRACT",
+        }
+      );
+    }
   }
 
   const seenReturned = new Set();
@@ -261,6 +330,25 @@ function validateScoreResponsePayload(data, sentIdsSet) {
         }
       );
     }
+
+    if (isV3b) {
+      if (
+        !Array.isArray(item.risk_flags) ||
+        !Number.isInteger(item.risk_flag_count) ||
+        item.risk_flag_count < 0 ||
+        item.risk_flag_count !== item.risk_flags.length ||
+        !item.risk_flags.every(validateV3bRiskFlag)
+      ) {
+        throw new AiEngineError(
+          "AI Engine V3B candidate payload is missing valid risk_flags or risk_flag_count",
+          {
+            statusCode: 502,
+            code: "AI_ENGINE_INVALID_CONTRACT",
+          }
+        );
+      }
+    }
+
     seenReturned.add(item.candidate_id);
   }
 
@@ -276,10 +364,10 @@ function validateScoreResponsePayload(data, sentIdsSet) {
 }
 
 /**
- * Mengirim kandidat backhaul ke FastAPI scoring endpoint sesuai AI_ENGINE_MODEL_VERSION ('v1' default atau 'v2').
+ * Mengirim kandidat backhaul ke FastAPI scoring endpoint sesuai AI_ENGINE_MODEL_VERSION ('v1' default, 'v2', 'v3', atau 'v3b').
  * Melakukan chunking otomatis maksimal 100 kandidat per request, menggabungkan hasil,
  * dan mengurutkan ulang peringkat global secara deterministik (score desc, candidate_id asc).
- * Tidak pernah diam-diam fallback ke v1 apabila v2 dipilih dan gagal.
+ * Tidak pernah diam-diam fallback ke versi lain apabila model terpilih gagal.
  *
  * @param {Array<Record<string, unknown>>} candidates
  * @param {{ baseUrl?: string, modelVersion?: string }} [options]
@@ -287,6 +375,7 @@ function validateScoreResponsePayload(data, sentIdsSet) {
 export async function scoreBackhaulOpportunities(candidates, options = {}) {
   const selectedSelector = getAiEngineModelVersion(options.modelVersion);
   const scorePath = getAiEngineScorePath(selectedSelector);
+  const isV3b = selectedSelector === "v3b";
 
   if (!Array.isArray(candidates) || candidates.length === 0) {
     return {
@@ -306,6 +395,8 @@ export async function scoreBackhaulOpportunities(candidates, options = {}) {
   let modelType = null;
   let datasetType = "synthetic";
   let scoringSemantics = "opportunity_suitability_score";
+  let targetSemantics = null;
+  let riskFlagVersion = null;
 
   for (let i = 0; i < candidates.length; i += MAX_OPPORTUNITY_SCORE_BATCH_SIZE) {
     const batch = candidates.slice(i, i + MAX_OPPORTUNITY_SCORE_BATCH_SIZE);
@@ -317,7 +408,7 @@ export async function scoreBackhaulOpportunities(candidates, options = {}) {
       baseUrl: options.baseUrl,
     });
 
-    validateScoreResponsePayload(data, sentIds);
+    validateScoreResponsePayload(data, sentIds, selectedSelector);
 
     modelVersion = data.model_version.trim();
     modelType =
@@ -326,17 +417,26 @@ export async function scoreBackhaulOpportunities(candidates, options = {}) {
         : null;
     datasetType = data.dataset_type || "synthetic";
     scoringSemantics = data.scoring_semantics || "opportunity_suitability_score";
+    if (isV3b) {
+      targetSemantics = data.target_semantics;
+      riskFlagVersion = data.risk_flag_version;
+    }
 
     if (Array.isArray(data.warnings)) {
       mergedWarnings.push(...data.warnings);
     }
 
     for (const scored of data.candidates) {
-      mergedCandidates.push({
+      const candidateItem = {
         candidate_id: scored.candidate_id,
         opportunity_suitability_score: scored.opportunity_suitability_score,
         warnings: Array.isArray(scored.warnings) ? scored.warnings : [],
-      });
+      };
+      if (isV3b) {
+        candidateItem.risk_flags = scored.risk_flags.map((flag) => ({ ...flag }));
+        candidateItem.risk_flag_count = scored.risk_flag_count;
+      }
+      mergedCandidates.push(candidateItem);
     }
   }
 
@@ -353,7 +453,7 @@ export async function scoreBackhaulOpportunities(candidates, options = {}) {
     rank: idx + 1,
   }));
 
-  return {
+  const result = {
     requested_version_selector: selectedSelector,
     model_version: modelVersion,
     model_type: modelType,
@@ -362,4 +462,9 @@ export async function scoreBackhaulOpportunities(candidates, options = {}) {
     warnings: mergedWarnings,
     candidates: rankedCandidates,
   };
+  if (isV3b) {
+    result.target_semantics = targetSemantics;
+    result.risk_flag_version = riskFlagVersion;
+  }
+  return result;
 }

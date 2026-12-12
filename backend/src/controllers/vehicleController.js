@@ -2,7 +2,7 @@ import { CompanyError } from "../services/companyService.js";
 import {
   VehicleError,
   createCompanyVehicle,
-  getCompanyVehicleById,
+  getCompanyVehicleDetailWithInspections,
   listCompanyVehicles,
   updateCompanyVehicle,
   updateCompanyVehicleStatus,
@@ -72,13 +72,14 @@ export async function createVehicle(req, res) {
  */
 export async function getVehicle(req, res) {
   try {
-    const vehicle = await getCompanyVehicleById(req.user.id, req.params.id);
+    const data = await getCompanyVehicleDetailWithInspections(
+      req.user.id,
+      req.params.id
+    );
 
     return res.status(200).json({
       success: true,
-      data: {
-        vehicle,
-      },
+      data,
     });
   } catch (error) {
     return handleVehicleError(res, error, "Failed to load vehicle details");

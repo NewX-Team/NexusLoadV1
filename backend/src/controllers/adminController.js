@@ -1,12 +1,17 @@
 import { CompanyError } from "../services/companyService.js";
+import { VehicleError } from "../services/vehicleService.js";
 import {
   getCompanyDetailForAdmin,
   listCompaniesForAdmin,
   verifyCompanyByAdmin,
 } from "../services/adminCompanyService.js";
+import {
+  getVehicleInspectionHistoryForAdmin,
+  recordVehicleInspectionByAdmin,
+} from "../services/vehicleInspectionService.js";
 
 function handleAdminError(res, error, fallbackMessage) {
-  if (error instanceof CompanyError) {
+  if (error instanceof CompanyError || error instanceof VehicleError) {
     return res.status(error.statusCode).json({
       success: false,
       message: error.message,
@@ -78,5 +83,48 @@ export async function updateCompanyVerification(req, res) {
     });
   } catch (error) {
     return handleAdminError(res, error, "Failed to update company verification");
+  }
+}
+
+/**
+ * POST /api/admin/vehicles/:vehicleId/inspections
+ */
+export async function recordVehicleInspection(req, res) {
+  try {
+    const data = await recordVehicleInspectionByAdmin(
+      req.user.id,
+      req.params.vehicleId,
+      req.body
+    );
+
+    return res.status(201).json({
+      success: true,
+      message: "Vehicle inspection recorded successfully",
+      data,
+    });
+  } catch (error) {
+    return handleAdminError(res, error, "Failed to record vehicle inspection");
+  }
+}
+
+/**
+ * GET /api/admin/vehicles/:vehicleId/inspections
+ */
+export async function listVehicleInspections(req, res) {
+  try {
+    const data = await getVehicleInspectionHistoryForAdmin(
+      req.params.vehicleId
+    );
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    return handleAdminError(
+      res,
+      error,
+      "Failed to load vehicle inspection history"
+    );
   }
 }

@@ -96,6 +96,66 @@ async function resolveVerifiedCompanyForUser(userId) {
   return profile.company;
 }
 
+export function formatPositiveUtilizationRatio(numerator, denominator) {
+  const raw = numerator / denominator;
+  const fixed = Number(raw.toFixed(6));
+  if (fixed > 0) {
+    return fixed;
+  }
+  // Pertahankan nilai positif kecil (misalnya 0.0001 kg / 10000 kg) agar tidak terbulatkan menjadi 0
+  return Number(raw.toPrecision(6));
+}
+
+function parseExplanationJson(rawExplanation) {
+  if (
+    rawExplanation &&
+    typeof rawExplanation === "object" &&
+    !Array.isArray(rawExplanation)
+  ) {
+    return rawExplanation;
+  }
+
+  if (typeof rawExplanation === "string" && rawExplanation.trim().length > 0) {
+    try {
+      const parsed = JSON.parse(rawExplanation);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed;
+      }
+    } catch {
+      return {};
+    }
+  }
+
+  return {};
+}
+
+function buildV3bResponseFields({
+  targetSemantics,
+  riskFlagVersion,
+  riskFlags,
+  riskFlagCount,
+}) {
+  const hasRiskFlags = Array.isArray(riskFlags);
+  if (!targetSemantics && !riskFlagVersion && !hasRiskFlags) {
+    return {};
+  }
+
+  const normalizedFlags = hasRiskFlags ? riskFlags : [];
+  const resolvedCount =
+    typeof riskFlagCount === "number" ? riskFlagCount : normalizedFlags.length;
+
+  return {
+    ...(targetSemantics ? { target_semantics: targetSemantics } : {}),
+    ...(riskFlagVersion ? { risk_flag_version: riskFlagVersion } : {}),
+    ...(hasRiskFlags
+      ? {
+          risk_flag_count: resolvedCount,
+          risk_flags: normalizedFlags,
+        }
+      : {}),
+  };
+}
+
 function isCargoCompatible(vehicleAllowedCargoTypes, shipmentCargoType) {
   if (
     !Array.isArray(vehicleAllowedCargoTypes) ||
@@ -225,8 +285,8 @@ export function evaluateBackhaulCandidate(
     return { eligible: false, reason: "DEADLINE_EXCEEDED" };
   }
 
-  const weightUtilRatio = Number((shipWeightKg / maxWeightKg).toFixed(6));
-  const volumeUtilRatio = Number((shipVolumeM3 / maxVolumeM3).toFixed(6));
+  const weightUtilRatio = formatPositiveUtilizationRatio(shipWeightKg, maxWeightKg);
+  const volumeUtilRatio = formatPositiveUtilizationRatio(shipVolumeM3, maxVolumeM3);
 
   const features = {
     weight_utilization_ratio: weightUtilRatio,
@@ -273,6 +333,10 @@ function buildRecommendationOutput({
   modelVersion,
   modelType,
   warnings,
+  targetSemantics,
+  riskFlagVersion,
+  riskFlags,
+  riskFlagCount,
   tripRow,
   shipmentRow,
   features,
@@ -289,6 +353,12 @@ function buildRecommendationOutput({
     model_type: modelType || null,
     scoring_semantics: "opportunity_suitability_score",
     dataset_type: "synthetic",
+    ...buildV3bResponseFields({
+      targetSemantics,
+      riskFlagVersion,
+      riskFlags,
+      riskFlagCount,
+    }),
     warnings: warnings || [],
     first_trip_id: tripRow.id,
     shipment_id: shipmentRow.id,
@@ -508,6 +578,8 @@ export async function scanBackhaulOpportunities(userId, options = {}) {
         message:
           "Rekomendasi AI sementara tidak tersedia karena layanan AI Engine tidak dapat dihubungi atau belum siap.",
         ai_error_code: error.code,
+        ai_error_status: error.details?.upstreamStatus ?? error.statusCode ?? null,
+        ai_error_message: error.message,
         requested_model_selector: requestedModelSelector,
         model_version: null,
         model_type: null,
@@ -582,6 +654,12 @@ export async function scanBackhaulOpportunities(userId, options = {}) {
         has_vehicle_preference: features.has_vehicle_preference,
         vehicle_inspection_status: features.vehicle_inspection_status,
         warnings: scored.warnings || [],
+        ...buildV3bResponseFields({
+          targetSemantics: scoringResult.target_semantics,
+          riskFlagVersion: scoringResult.risk_flag_version,
+          riskFlags: scored.risk_flags,
+          riskFlagCount: scored.risk_flag_count,
+        }),
       };
 
       const existingRes = await client.query(
@@ -661,6 +739,10 @@ export async function scanBackhaulOpportunities(userId, options = {}) {
           modelVersion: scoringResult.model_version,
           modelType: scoringResult.model_type || null,
           warnings: scored.warnings || [],
+          targetSemantics: scoringResult.target_semantics,
+          riskFlagVersion: scoringResult.risk_flag_version,
+          riskFlags: scored.risk_flags,
+          riskFlagCount: scored.risk_flag_count,
           tripRow,
           shipmentRow,
           features,
@@ -685,6 +767,12 @@ export async function scanBackhaulOpportunities(userId, options = {}) {
     model_type: scoringResult.model_type,
     dataset_type: scoringResult.dataset_type,
     scoring_semantics: scoringResult.scoring_semantics,
+    ...(scoringResult.target_semantics
+      ? { target_semantics: scoringResult.target_semantics }
+      : {}),
+    ...(scoringResult.risk_flag_version
+      ? { risk_flag_version: scoringResult.risk_flag_version }
+      : {}),
     pickup_buffer_assumption_hours: pickupBufferHours,
     eligible_trips_scanned: tripsRes.rowCount,
     eligible_candidates_count: eligiblePairs.length,
@@ -713,8 +801,12 @@ function compareModelVersionsDesc(versionA, versionB) {
   return String(versionB || "").localeCompare(String(versionA || ""));
 }
 
-function serializeStoredRecommendationRow(row, rankWithinVersion, pickupBufferHours) {
-  const expl = row.explanation || {};
+export function serializeStoredRecommendationRow(
+  row,
+  rankWithinVersion,
+  pickupBufferHours
+) {
+  const expl = parseExplanationJson(row.explanation);
   return {
     recommendation_id: row.recommendation_id,
     status: row.recommendation_status,
@@ -731,6 +823,12 @@ function serializeStoredRecommendationRow(row, rankWithinVersion, pickupBufferHo
     scoring_semantics:
       expl.scoring_semantics || "opportunity_suitability_score",
     dataset_type: expl.dataset_type || "synthetic",
+    ...buildV3bResponseFields({
+      targetSemantics: expl.target_semantics,
+      riskFlagVersion: expl.risk_flag_version,
+      riskFlags: expl.risk_flags,
+      riskFlagCount: expl.risk_flag_count,
+    }),
     warnings: Array.isArray(expl.warnings) ? expl.warnings : [],
     first_trip_id: row.trip_id,
     shipment_id: row.shipment_request_id,
@@ -891,9 +989,15 @@ export async function listCompanyBackhaulRecommendations(
       serializeStoredRecommendationRow(row, idx + 1, pickupBufferHours)
     );
     const firstModelType = serialized.find((r) => r.model_type)?.model_type || null;
+    const firstTargetSemantics =
+      serialized.find((r) => r.target_semantics)?.target_semantics || null;
+    const firstRiskFlagVersion =
+      serialized.find((r) => r.risk_flag_version)?.risk_flag_version || null;
     return {
       model_version: ver,
       model_type: firstModelType,
+      ...(firstTargetSemantics ? { target_semantics: firstTargetSemantics } : {}),
+      ...(firstRiskFlagVersion ? { risk_flag_version: firstRiskFlagVersion } : {}),
       count: serialized.length,
       recommendations: serialized,
     };

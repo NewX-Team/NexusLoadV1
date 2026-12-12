@@ -14,8 +14,10 @@ Lihat [`.env.example`](./.env.example) untuk daftar variabel lingkungan lengkap:
   - `v1` *(default bila tidak disetel atau kosong)* → mengirim request ke `POST /api/opportunities/score` (`RandomForestClassifier`, model `1.0.0`).
   - `v2` *(opt-in)* → mengirim request ke `POST /api/opportunities/score?version=v2` (`HistGradientBoostingClassifier`, model `2.0.0`).
   - `v3` *(opt-in untuk V3A)* → mengirim request ke `POST /api/opportunities/score?version=v3` (`LogisticRegression (sigmoid_calibrated)`, model `3.0.0`).
-  - Nilai selain `v1`, `v2`, atau `v3` ditolak secara eksplisit dengan error `AI_ENGINE_INVALID_MODEL_VERSION` tanpa diam-diam memilih model lain.
-  - Jika `v2` atau `v3` gagal/unavailable, backend **tidak** melakukan fallback diam-diam ke versi lain.
+  - `v3b` *(opt-in untuk V3B)* → mengirim request ke `POST /api/opportunities/score?version=v3b` (`LogisticRegression` + quantile splines + interactions + sigmoid calibration, model `3.1.0`) beserta `risk_flags` operasional deterministik (`risk_flag_version: "1.0.0"`).
+  - Nilai selain `v1`, `v2`, `v3`, atau `v3b` ditolak secara eksplisit dengan error `AI_ENGINE_INVALID_MODEL_VERSION` tanpa diam-diam memilih model lain.
+  - Jika `v2`, `v3`, atau `v3b` gagal/unavailable, backend **tidak** melakukan fallback diam-diam ke versi lain.
+  - Untuk pengujian V3B secara opt-in, atur `AI_ENGINE_MODEL_VERSION=v3b` di `.env` lokal Anda tanpa mengubah default repo (`v1`). Catatan semantik: `opportunity_suitability_score` V3B memprediksi `simulated_operational_suitability` (skor kesesuaian operasional sintetis), bukan probabilitas booking nyata maupun profit finansial aktual, dan `risk_flags` bersifat independen terhadap skor ML serta tidak otomatis menolak kandidat yang lolos filter kelayakan Express.
 
 ---
 
@@ -35,7 +37,7 @@ cd backend
 npm test
 ```
 
-Untuk menguji V2 atau V3A secara manual pada server lokal tanpa menyentuh file `.env` utama maupun riwayat rekomendasi produksi:
+Untuk menguji V2, V3A, atau V3B secara manual pada server lokal tanpa menyentuh file `.env` utama maupun riwayat rekomendasi produksi:
 
 ```bash
 # Jalankan AI Engine di terminal terpisah (cd ai-engine && .venv/bin/uvicorn app.main:app --port 8000)
@@ -43,4 +45,6 @@ Untuk menguji V2 atau V3A secara manual pada server lokal tanpa menyentuh file `
 AI_ENGINE_MODEL_VERSION=v2 npm start
 # atau untuk V3A (opt-in):
 AI_ENGINE_MODEL_VERSION=v3 npm start
+# atau untuk V3B (opt-in dengan deterministic risk flags):
+AI_ENGINE_MODEL_VERSION=v3b npm start
 ```

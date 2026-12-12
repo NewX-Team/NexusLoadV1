@@ -10,6 +10,11 @@ import {
   getAiEngineModelVersion,
   scoreBackhaulOpportunities,
 } from "../src/services/aiEngineClient.js";
+import {
+  evaluateBackhaulCandidate,
+  formatPositiveUtilizationRatio,
+  serializeStoredRecommendationRow,
+} from "../src/services/backhaulOpportunityService.js";
 
 dotenv.config({ quiet: true });
 
@@ -233,10 +238,12 @@ describe("Nexus Opportunity Engine — Backhaul Express Integration", () => {
         req.method === "POST" &&
         (req.url === "/api/opportunities/score" ||
           req.url === "/api/opportunities/score?version=v2" ||
-          req.url === "/api/opportunities/score?version=v3")
+          req.url === "/api/opportunities/score?version=v3" ||
+          req.url === "/api/opportunities/score?version=v3b")
       ) {
         const isV2 = req.url === "/api/opportunities/score?version=v2";
         const isV3 = req.url === "/api/opportunities/score?version=v3";
+        const isV3b = req.url === "/api/opportunities/score?version=v3b";
         capturedAiEndpoints.push(req.url);
 
         let rawBody = "";
@@ -247,18 +254,47 @@ describe("Nexus Opportunity Engine — Backhaul Express Integration", () => {
           if (
             mockAiMode === "error_503" ||
             (isV2 && mockAiMode === "v2_error_503") ||
-            (isV3 && mockAiMode === "v3_error_503")
+            (isV3 && mockAiMode === "v3_error_503") ||
+            (isV3b && mockAiMode === "v3b_error_503")
           ) {
             res.writeHead(503, { "Content-Type": "application/json" });
             res.end(
               JSON.stringify({
                 detail: {
                   code: "MODEL_UNAVAILABLE",
-                  message: isV3
-                    ? "V3 model not loaded"
-                    : isV2
-                      ? "V2 model not loaded"
-                      : "Model not loaded",
+                  message: isV3b
+                    ? "V3B model not loaded"
+                    : isV3
+                      ? "V3 model not loaded"
+                      : isV2
+                        ? "V2 model not loaded"
+                        : "Model not loaded",
+                },
+              })
+            );
+            return;
+          }
+
+          if (isV3b && mockAiMode === "v3b_error_422") {
+            res.writeHead(422, { "Content-Type": "application/json" });
+            res.end(
+              JSON.stringify({
+                detail: {
+                  code: "RISK_FLAG_INPUT_INVALID",
+                  message: "Invalid feature input for V3B risk flag service",
+                },
+              })
+            );
+            return;
+          }
+
+          if (isV3b && mockAiMode === "v3b_error_500") {
+            res.writeHead(500, { "Content-Type": "application/json" });
+            res.end(
+              JSON.stringify({
+                detail: {
+                  code: "RISK_FLAG_EVALUATION_ERROR",
+                  message: "Unexpected V3B scoring error",
                 },
               })
             );
@@ -268,43 +304,189 @@ describe("Nexus Opportunity Engine — Backhaul Express Integration", () => {
           const parsed = JSON.parse(rawBody);
           capturedAiRequests.push(parsed);
 
+          const buildMockV3bFlags = (cand) => {
+            const flags = [];
+            if (cand.vehicle_inspection_status === "needs_attention") {
+              flags.push({
+                code: "INSPECTION_NEEDS_ATTENTION",
+                severity: "medium",
+                title: "Vehicle inspection needs attention",
+                description:
+                  "Vehicle is eligible to operate but flagged as needs_attention.",
+                evidence: {
+                  vehicle_inspection_status: cand.vehicle_inspection_status,
+                },
+                threshold: {
+                  vehicle_inspection_status: "needs_attention",
+                },
+                flag_version: "1.0.0",
+              });
+            }
+            const relSlack =
+              cand.delivery_deadline_slack_hours /
+              Math.max(cand.estimated_return_duration_hours, 0.25);
+            if (cand.delivery_deadline_slack_hours <= 0.5 || relSlack < 0.08) {
+              flags.push({
+                code: "TIGHT_DEADLINE_RISK",
+                severity: "high",
+                title: "Tight delivery deadline slack",
+                description:
+                  "Delivery deadline slack is critically narrow relative to return trip duration.",
+                evidence: {
+                  delivery_deadline_slack_hours: cand.delivery_deadline_slack_hours,
+                  estimated_return_duration_hours: cand.estimated_return_duration_hours,
+                  relative_deadline_slack: Number(relSlack.toFixed(6)),
+                },
+                threshold: {
+                  high_absolute_slack_hours_lte: 0.5,
+                  high_relative_slack_lt: 0.08,
+                },
+                flag_version: "1.0.0",
+              });
+            } else if (relSlack < 0.15) {
+              flags.push({
+                code: "TIGHT_DEADLINE_RISK",
+                severity: "medium",
+                title: "Moderate-tight deadline slack",
+                description: "Relative deadline slack is below 0.15.",
+                evidence: {
+                  relative_deadline_slack: Number(relSlack.toFixed(6)),
+                },
+                threshold: { medium_relative_slack_lt: 0.15 },
+                flag_version: "1.0.0",
+              });
+            }
+            const maxUtil = Math.max(
+              cand.weight_utilization_ratio,
+              cand.volume_utilization_ratio
+            );
+            if (maxUtil >= 0.95) {
+              flags.push({
+                code: "EXTREME_UTILIZATION_95PLUS",
+                severity: "medium",
+                title: "Near-full capacity utilization (>= 95%)",
+                description:
+                  "At least one capacity dimension is at or above 95% utilization.",
+                evidence: {
+                  weight_utilization_ratio: cand.weight_utilization_ratio,
+                  volume_utilization_ratio: cand.volume_utilization_ratio,
+                  max_utilization_ratio: maxUtil,
+                },
+                threshold: { max_utilization_ratio_gte: 0.95 },
+                flag_version: "1.0.0",
+              });
+            }
+            if (cand.turnaround_time_hours >= 24.0) {
+              flags.push({
+                code: "LONG_IDLE_TURNAROUND",
+                severity: cand.turnaround_time_hours >= 48.0 ? "high" : "medium",
+                title: "Long idle turnaround window",
+                description: "Turnaround wait exceeds 24 hours.",
+                evidence: { turnaround_time_hours: cand.turnaround_time_hours },
+                threshold: { medium_turnaround_hours_gte: 24.0 },
+                flag_version: "1.0.0",
+              });
+            }
+            const utilDiff = Math.abs(
+              cand.weight_utilization_ratio - cand.volume_utilization_ratio
+            );
+            if (utilDiff >= 0.5) {
+              flags.push({
+                code: "WEIGHT_VOLUME_IMBALANCE",
+                severity: "low",
+                title: "Severe weight-volume utilization imbalance",
+                description: "Weight and volume ratios differ by >= 0.50.",
+                evidence: {
+                  utilization_imbalance: Number(utilDiff.toFixed(6)),
+                },
+                threshold: { utilization_imbalance_gte: 0.5 },
+                flag_version: "1.0.0",
+              });
+            }
+            return flags;
+          };
+
           // Score deterministically using candidate features so tests verify exact ranking & mapping
           const scored = parsed.candidates.map((cand) => {
-            const rawScore = isV3
+            const rawScore = isV3b
               ? Math.min(
                   0.99,
                   Math.max(
                     0.05,
-                    0.32 * cand.weight_utilization_ratio +
-                      0.02 * Math.min(cand.delivery_deadline_slack_hours, 12) +
-                      0.1
+                    0.28 * cand.weight_utilization_ratio +
+                      0.025 * Math.min(cand.delivery_deadline_slack_hours, 12) +
+                      0.12
                   )
                 )
-              : isV2
+              : isV3
                 ? Math.min(
                     0.99,
                     Math.max(
                       0.05,
-                      0.22 * cand.weight_utilization_ratio +
-                        0.015 * Math.min(cand.delivery_deadline_slack_hours, 12) +
-                        0.06
+                      0.32 * cand.weight_utilization_ratio +
+                        0.02 * Math.min(cand.delivery_deadline_slack_hours, 12) +
+                        0.1
                     )
                   )
-                : Math.min(
-                    0.99,
-                    Math.max(
-                      0.05,
-                      0.45 * cand.weight_utilization_ratio +
-                        0.03 * Math.min(cand.delivery_deadline_slack_hours, 12) +
-                        0.15
+                : isV2
+                  ? Math.min(
+                      0.99,
+                      Math.max(
+                        0.05,
+                        0.22 * cand.weight_utilization_ratio +
+                          0.015 * Math.min(cand.delivery_deadline_slack_hours, 12) +
+                          0.06
+                      )
                     )
-                  );
-            return {
+                  : Math.min(
+                      0.99,
+                      Math.max(
+                        0.05,
+                        0.45 * cand.weight_utilization_ratio +
+                          0.03 * Math.min(cand.delivery_deadline_slack_hours, 12) +
+                          0.15
+                      )
+                    );
+
+            if (!isV3b) {
+              return {
+                candidate_id: cand.candidate_id,
+                opportunity_suitability_score: Number(rawScore.toFixed(6)),
+                rank: 1,
+                warnings: [],
+              };
+            }
+
+            const flags = buildMockV3bFlags(cand);
+            const candidatePayload = {
               candidate_id: cand.candidate_id,
               opportunity_suitability_score: Number(rawScore.toFixed(6)),
               rank: 1,
               warnings: [],
+              risk_flags: flags,
+              risk_flag_count: flags.length,
             };
+
+            if (mockAiMode === "v3b_missing_risk_flags") {
+              delete candidatePayload.risk_flags;
+            } else if (mockAiMode === "v3b_bad_flag_count") {
+              candidatePayload.risk_flag_count = flags.length + 1;
+            } else if (mockAiMode === "v3b_bad_flag_schema") {
+              candidatePayload.risk_flags = [
+                {
+                  code: "UNKNOWN_FLAG",
+                  severity: "high",
+                  title: "Invalid",
+                  description: "Invalid",
+                  evidence: {},
+                  threshold: {},
+                  flag_version: "1.0.0",
+                },
+              ];
+              candidatePayload.risk_flag_count = 1;
+            }
+
+            return candidatePayload;
           });
 
           scored.sort((a, b) => {
@@ -321,14 +503,33 @@ describe("Nexus Opportunity Engine — Backhaul Express Integration", () => {
           res.end(
             JSON.stringify({
               success: true,
-              model_version: isV3 ? "3.0.0" : isV2 ? "2.0.0" : "1.0.0",
-              model_type: isV3
-                ? "LogisticRegression (sigmoid_calibrated)"
-                : isV2
-                  ? "HistGradientBoostingClassifier"
-                  : "RandomForestClassifier",
+              model_version: isV3b
+                ? mockAiMode === "v3b_wrong_model_version"
+                  ? "3.0.0"
+                  : "3.1.0"
+                : isV3
+                  ? "3.0.0"
+                  : isV2
+                    ? "2.0.0"
+                    : "1.0.0",
+              model_type: isV3b
+                ? "LogisticRegression (spline_interaction_sigmoid)"
+                : isV3
+                  ? "LogisticRegression (sigmoid_calibrated)"
+                  : isV2
+                    ? "HistGradientBoostingClassifier"
+                    : "RandomForestClassifier",
               dataset_type: "synthetic",
               scoring_semantics: "opportunity_suitability_score",
+              ...(isV3b
+                ? {
+                    target_semantics:
+                      mockAiMode === "v3b_wrong_target_semantics"
+                        ? "real_booking_probability"
+                        : "simulated_operational_suitability",
+                    risk_flag_version: "1.0.0",
+                  }
+                : {}),
               warnings: [],
               candidates: scored,
             })
@@ -1380,6 +1581,443 @@ describe("Nexus Opportunity Engine — Backhaul Express Integration", () => {
       assert.equal(onlyV3.data.recommendations.length, 2);
       assert.ok(
         onlyV3.data.recommendations.every((r) => r.model_version === "3.0.0")
+      );
+    } finally {
+      mockAiMode = "ok";
+      delete process.env.AI_ENGINE_MODEL_VERSION;
+    }
+  });
+
+  it("V3B Phase 4B: opt-in v3b selection, strict validation, no-fallback errors, DB persistence & ranking isolation", async () => {
+    const sampleCandidate = [
+      {
+        candidate_id: "v3b-cand-1",
+        weight_utilization_ratio: 0.97,
+        volume_utilization_ratio: 0.25,
+        turnaround_time_hours: 26.0,
+        pickup_to_departure_buffer_hours: 2.0,
+        estimated_return_duration_hours: 10.0,
+        delivery_deadline_slack_hours: 0.4,
+        has_vehicle_preference: 1,
+        vehicle_inspection_status: "needs_attention",
+      },
+    ];
+
+    try {
+      // 1. Default tetap v1 dan hanya v3b opt-in memanggil ?version=v3b
+      delete process.env.AI_ENGINE_MODEL_VERSION;
+      assert.equal(getAiEngineModelVersion(), "v1");
+      process.env.AI_ENGINE_MODEL_VERSION = "";
+      assert.equal(getAiEngineModelVersion(), "v1");
+      assert.equal(getAiEngineModelVersion("v3b"), "v3b");
+      assert.throws(
+        () => getAiEngineModelVersion("v4"),
+        (err) =>
+          err instanceof AiEngineError &&
+          err.code === "AI_ENGINE_INVALID_MODEL_VERSION"
+      );
+
+      // 2. Client memanggil ?version=v3b dan mengembalikan metadata V3B + risk_flags lengkap
+      process.env.AI_ENGINE_MODEL_VERSION = "v3b";
+      mockAiMode = "ok";
+      capturedAiEndpoints.length = 0;
+      const resV3b = await scoreBackhaulOpportunities(sampleCandidate, {
+        baseUrl: mockAiBaseUrl,
+      });
+      assert.deepEqual(capturedAiEndpoints, [
+        "/api/opportunities/score?version=v3b",
+      ]);
+      assert.equal(resV3b.model_version, "3.1.0");
+      assert.equal(
+        resV3b.model_type,
+        "LogisticRegression (spline_interaction_sigmoid)"
+      );
+      assert.equal(
+        resV3b.target_semantics,
+        "simulated_operational_suitability"
+      );
+      assert.equal(resV3b.risk_flag_version, "1.0.0");
+      assert.equal(resV3b.candidates.length, 1);
+      assert.equal(resV3b.candidates[0].risk_flag_count, 5);
+      assert.deepEqual(
+        resV3b.candidates[0].risk_flags.map((f) => f.code),
+        [
+          "INSPECTION_NEEDS_ATTENTION",
+          "TIGHT_DEADLINE_RISK",
+          "EXTREME_UTILIZATION_95PLUS",
+          "LONG_IDLE_TURNAROUND",
+          "WEIGHT_VOLUME_IMBALANCE",
+        ]
+      );
+
+      // 3. Validasi kontrak V3B ketat (missing/invalid risk flags/metadata ditolak eksplisit)
+      for (const badMode of [
+        "v3b_missing_risk_flags",
+        "v3b_bad_flag_count",
+        "v3b_bad_flag_schema",
+        "v3b_wrong_model_version",
+        "v3b_wrong_target_semantics",
+      ]) {
+        mockAiMode = badMode;
+        await assert.rejects(
+          () =>
+            scoreBackhaulOpportunities(sampleCandidate, {
+              baseUrl: mockAiBaseUrl,
+            }),
+          (err) =>
+            err instanceof AiEngineError &&
+            err.code === "AI_ENGINE_INVALID_CONTRACT",
+          `Expected AI_ENGINE_INVALID_CONTRACT for ${badMode}`
+        );
+      }
+
+      // 4. V1/V2/V3A backward compatibility: tidak mewajibkan atau menyuntikkan field V3B
+      mockAiMode = "ok";
+      for (const legacyVer of ["v1", "v2", "v3"]) {
+        const legacyRes = await scoreBackhaulOpportunities(sampleCandidate, {
+          baseUrl: mockAiBaseUrl,
+          modelVersion: legacyVer,
+        });
+        assert.equal("target_semantics" in legacyRes, false);
+        assert.equal("risk_flag_version" in legacyRes, false);
+        assert.equal("risk_flags" in legacyRes.candidates[0], false);
+      }
+
+      // 5. Kegagalan HTTP 503 (unavailable) dan HTTP 422/500 (scoring error) V3B tanpa fallback diam-diam
+      process.env.AI_ENGINE_MODEL_VERSION = "v3b";
+      mockAiMode = "v3b_error_503";
+      capturedAiEndpoints.length = 0;
+      await assert.rejects(
+        () =>
+          scoreBackhaulOpportunities(sampleCandidate, {
+            baseUrl: mockAiBaseUrl,
+          }),
+        (err) =>
+          err instanceof AiEngineError &&
+          err.code === "AI_ENGINE_BAD_RESPONSE" &&
+          err.statusCode === 503 &&
+          err.details?.upstreamStatus === 503
+      );
+      assert.deepEqual(capturedAiEndpoints, [
+        "/api/opportunities/score?version=v3b",
+      ]);
+
+      mockAiMode = "v3b_error_422";
+      capturedAiEndpoints.length = 0;
+      await assert.rejects(
+        () =>
+          scoreBackhaulOpportunities(sampleCandidate, {
+            baseUrl: mockAiBaseUrl,
+          }),
+        (err) =>
+          err instanceof AiEngineError &&
+          err.code === "AI_ENGINE_BAD_RESPONSE" &&
+          err.statusCode === 502 &&
+          err.details?.upstreamStatus === 422
+      );
+      const err422ScanBody = await (
+        await fetch(`${baseUrl}/api/ai/opportunities/backhaul/scan`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: provACookie },
+          body: JSON.stringify({}),
+        })
+      ).json();
+      assert.equal(err422ScanBody.data.ai_available, false);
+      assert.equal(err422ScanBody.data.ai_status, "unavailable");
+      assert.equal(err422ScanBody.data.ai_error_status, 422);
+      assert.equal(err422ScanBody.data.requested_model_selector, "v3b");
+      assert.deepEqual(err422ScanBody.data.recommendations, []);
+
+      mockAiMode = "v3b_error_500";
+      await assert.rejects(
+        () =>
+          scoreBackhaulOpportunities(sampleCandidate, {
+            baseUrl: mockAiBaseUrl,
+          }),
+        (err) =>
+          err instanceof AiEngineError &&
+          err.code === "AI_ENGINE_BAD_RESPONSE" &&
+          err.statusCode === 502 &&
+          err.details?.upstreamStatus === 500
+      );
+
+      // 6. Utilization micro-ratio helper tidak terbulatkan ke 0 + hard eligibility rules tetap berlaku
+      assert.ok(formatPositiveUtilizationRatio(0.0001, 10000) > 0);
+      assert.equal(formatPositiveUtilizationRatio(0.0001, 10000), 1e-8);
+      assert.equal(formatPositiveUtilizationRatio(1000, 1500), 0.666667);
+
+      const baseTrip = {
+        id: "11111111-1111-4111-8111-111111111111",
+        company_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        status: "scheduled",
+        origin_location: "Surabaya",
+        destination_location: "Jakarta",
+        planned_departure_at: "2026-12-10T08:00:00Z",
+        planned_arrival_at: "2026-12-10T18:00:00Z",
+        offered_weight_kg: 1000,
+        offered_volume_m3: 10,
+        vehicle_status: "active",
+        vehicle_inspection_status: "needs_attention",
+        vehicle_type: "Wingbox",
+        vehicle_max_weight_kg: 1000,
+        vehicle_max_volume_m3: 10,
+        vehicle_allowed_cargo_types: ["General Cargo"],
+        driver_user_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        driver_is_active: true,
+      };
+      const baseShip = {
+        id: "22222222-2222-4222-8222-222222222222",
+        requester_company_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        status: "open",
+        origin_location: "Jakarta",
+        destination_location: "Surabaya",
+        weight_kg: 970,
+        volume_m3: 2.5,
+        cargo_type: "General Cargo",
+        required_vehicle_type: "Wingbox",
+        pickup_scheduled_at: "2026-12-10T20:00:00Z",
+        delivery_deadline_at: "2026-12-11T08:30:00Z",
+      };
+      assert.equal(evaluateBackhaulCandidate(baseTrip, baseShip, 2.0).eligible, true);
+      assert.deepEqual(
+        evaluateBackhaulCandidate(
+          { ...baseTrip, vehicle_inspection_status: "not_roadworthy" },
+          baseShip,
+          2.0
+        ),
+        { eligible: false, reason: "VEHICLE_NOT_ROADWORTHY" }
+      );
+
+      // 7. End-to-end DB scan V3B: menjaga accepted/dismissed/expired & menyimpan explanation JSONB lengkap
+      const pool = getDatabasePool();
+      const vehNeedsAttnId = await setupVehicle(provACookie, {
+        plate_number: `B 9595 V${runId.slice(0, 2).toUpperCase()}`,
+        vehicle_type: "Wingbox",
+        max_weight_kg: 1000,
+        max_volume_m3: 10,
+        allowed_cargo_types: ["General Cargo"],
+      });
+      await pool.query(
+        "UPDATE vehicles SET inspection_status = 'needs_attention' WHERE id = $1",
+        [vehNeedsAttnId]
+      );
+      const drvV3b = await setupDriver(provACookie, "v3b");
+      const v3bTripId = await createAndPublishTrip(provACookie, {
+        vehicle_id: vehNeedsAttnId,
+        driver_user_id: drvV3b,
+        origin_location: "Semarang",
+        destination_location: "Malang",
+        planned_departure_at: "2026-12-20T06:00:00.000Z",
+        planned_arrival_at: "2026-12-20T16:00:00.000Z", // 10h
+        offered_weight_kg: 1000,
+        offered_volume_m3: 10,
+      });
+
+      const v3bShipRes = await fetch(`${baseUrl}/api/shipments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: reqCookie },
+        body: JSON.stringify({
+          origin_location: "Malang",
+          destination_location: "Semarang",
+          cargo_type: "General Cargo",
+          weight_kg: 970, // 0.97 >= 0.95
+          volume_m3: 2.5, // 0.25 -> imbalance 0.72 >= 0.50
+          required_vehicle_type: "Wingbox",
+          pickup_scheduled_at: "2026-12-20T20:00:00.000Z",
+          delivery_deadline_at: "2026-12-21T08:15:00.000Z", // ret_dep=22:00, ret_arr=08:00 (+1d), slack=0.25h <= 0.5h
+        }),
+      });
+      const v3bShipBody = await v3bShipRes.json();
+      assert.equal(v3bShipRes.status, 201);
+      const v3bShipId = v3bShipBody.data.shipment.id;
+      createdShipmentIds.push(v3bShipId);
+
+      // Tambah trip kedua + shipment expired untuk verifikasi status 'expired' tidak ditimpa rescan V3B
+      const expiredTripId = await createAndPublishTrip(provACookie, {
+        vehicle_id: vehNeedsAttnId,
+        driver_user_id: drvV3b,
+        origin_location: "Solo",
+        destination_location: "Bandung",
+        planned_departure_at: "2026-12-22T06:00:00.000Z",
+        planned_arrival_at: "2026-12-22T14:00:00.000Z",
+        offered_weight_kg: 1000,
+        offered_volume_m3: 10,
+      });
+      const expiredShipRes = await fetch(`${baseUrl}/api/shipments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: reqCookie },
+        body: JSON.stringify({
+          origin_location: "Bandung",
+          destination_location: "Solo",
+          cargo_type: "General Cargo",
+          weight_kg: 500,
+          volume_m3: 5,
+          required_vehicle_type: "Wingbox",
+          pickup_scheduled_at: "2026-12-22T18:00:00.000Z",
+          delivery_deadline_at: "2026-12-23T18:00:00.000Z",
+        }),
+      });
+      const expiredShipId = (await expiredShipRes.json()).data.shipment.id;
+      createdShipmentIds.push(expiredShipId);
+      await pool.query(
+        `INSERT INTO ai_recommendations (
+           trip_id, shipment_request_id, recommendation_score, predicted_available_weight_kg,
+           model_version, explanation, status
+         ) VALUES ($1, $2, 0.4200, 1000, '1.0.0', $3::jsonb, 'expired')`,
+        [
+          expiredTripId,
+          expiredShipId,
+          JSON.stringify({
+            model_type: "RandomForestClassifier",
+            scoring_semantics: "opportunity_suitability_score",
+            dataset_type: "synthetic",
+          }),
+        ]
+      );
+
+      mockAiMode = "ok";
+      capturedAiEndpoints.length = 0;
+      const v3bScanRes = await fetch(
+        `${baseUrl}/api/ai/opportunities/backhaul/scan`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: provACookie },
+          body: JSON.stringify({}),
+        }
+      );
+      const v3bScanBody = await v3bScanRes.json();
+      assert.equal(v3bScanRes.status, 200);
+      assert.deepEqual(capturedAiEndpoints, [
+        "/api/opportunities/score?version=v3b",
+      ]);
+      assert.equal(v3bScanBody.data.model_version, "3.1.0");
+      assert.equal(
+        v3bScanBody.data.target_semantics,
+        "simulated_operational_suitability"
+      );
+      assert.equal(v3bScanBody.data.risk_flag_version, "1.0.0");
+
+      const flaggedRec = v3bScanBody.data.recommendations.find(
+        (r) => r.first_trip_id === v3bTripId && r.shipment_id === v3bShipId
+      );
+      assert.ok(flaggedRec);
+      assert.equal(flaggedRec.model_version, "3.1.0");
+      assert.equal(
+        flaggedRec.target_semantics,
+        "simulated_operational_suitability"
+      );
+      assert.equal(flaggedRec.risk_flag_version, "1.0.0");
+      assert.deepEqual(
+        flaggedRec.risk_flags.map((f) => f.code),
+        [
+          "INSPECTION_NEEDS_ATTENTION",
+          "TIGHT_DEADLINE_RISK",
+          "EXTREME_UTILIZATION_95PLUS",
+          "WEIGHT_VOLUME_IMBALANCE",
+        ]
+      );
+      assert.equal(flaggedRec.risk_flag_count, 4);
+
+      // Status 'expired' tetap utuh pada model_version '1.0.0'
+      const expiredCheck = await pool.query(
+        "SELECT status, model_version FROM ai_recommendations WHERE trip_id = $1 AND shipment_request_id = $2",
+        [expiredTripId, expiredShipId]
+      );
+      assert.equal(expiredCheck.rows[0].status, "expired");
+      assert.equal(expiredCheck.rows[0].model_version, "1.0.0");
+
+      // DB row persistence & JSONB string + object retrieval via list & serializeStoredRecommendationRow
+      const dbV3bRow = await pool.query(
+        "SELECT model_version, explanation FROM ai_recommendations WHERE trip_id = $1 AND shipment_request_id = $2",
+        [v3bTripId, v3bShipId]
+      );
+      assert.equal(dbV3bRow.rows[0].model_version, "3.1.0");
+      assert.equal(
+        dbV3bRow.rows[0].explanation.target_semantics,
+        "simulated_operational_suitability"
+      );
+      assert.equal(dbV3bRow.rows[0].explanation.risk_flag_version, "1.0.0");
+      assert.equal(dbV3bRow.rows[0].explanation.risk_flag_count, 4);
+      assert.ok(dbV3bRow.rows[0].explanation.risk_flags[0].evidence);
+      assert.ok(dbV3bRow.rows[0].explanation.risk_flags[0].threshold);
+
+      const listV3bOnly = await (
+        await fetch(
+          `${baseUrl}/api/ai/opportunities/backhaul?modelVersion=3.1.0`,
+          { headers: { Cookie: provACookie } }
+        )
+      ).json();
+      assert.equal(listV3bOnly.data.ranking_mode, "single_model_version");
+      const retrievedFlagged = listV3bOnly.data.recommendations.find(
+        (r) => r.first_trip_id === v3bTripId
+      );
+      assert.ok(retrievedFlagged);
+      assert.equal(retrievedFlagged.risk_flag_count, 4);
+      assert.equal(
+        retrievedFlagged.target_semantics,
+        "simulated_operational_suitability"
+      );
+
+      const listMixedV3b = await (
+        await fetch(`${baseUrl}/api/ai/opportunities/backhaul`, {
+          headers: { Cookie: provACookie },
+        })
+      ).json();
+      assert.equal(
+        listMixedV3b.data.ranking_mode,
+        "separated_by_model_version"
+      );
+      assert.equal(
+        listMixedV3b.data.cross_version_score_comparison_blocked,
+        true
+      );
+      assert.deepEqual(listMixedV3b.data.model_versions_present, [
+        "3.1.0",
+        "1.0.0",
+      ]);
+
+      // Serialize helper mendukung JSONB string maupun object
+      const baseSerializedRow = {
+        recommendation_id: "33333333-3333-4333-8333-333333333333",
+        recommendation_status: "suggested",
+        generated_at: new Date().toISOString(),
+        recommendation_score: "0.4150",
+        predicted_available_weight_kg: "1000.00",
+        model_version: "3.1.0",
+        trip_id: v3bTripId,
+        shipment_request_id: v3bShipId,
+        requester_company_name: "PT Requester",
+        first_trip_origin: "Semarang",
+        first_trip_destination: "Malang",
+        first_trip_status: "published",
+        first_trip_planned_departure_at: "2026-12-20T06:00:00.000Z",
+        first_trip_planned_arrival_at: "2026-12-20T16:00:00.000Z",
+        vehicle_id: vehNeedsAttnId,
+        vehicle_plate_number: "B 9595 V3B",
+        vehicle_type: "Wingbox",
+        vehicle_max_weight_kg: "1000.00",
+        vehicle_max_volume_m3: "10.00",
+        vehicle_inspection_status: "needs_attention",
+        shipment_origin: "Malang",
+        shipment_destination: "Semarang",
+        shipment_cargo_type: "General Cargo",
+        shipment_weight_kg: "970.00",
+        shipment_volume_m3: "2.50",
+        shipment_required_vehicle_type: "Wingbox",
+        pickup_scheduled_at: "2026-12-20T20:00:00.000Z",
+        delivery_deadline_at: "2026-12-21T08:15:00.000Z",
+        shipment_status: "open",
+        explanation: JSON.stringify(dbV3bRow.rows[0].explanation),
+      };
+      const serializedFromString = serializeStoredRecommendationRow(
+        baseSerializedRow,
+        1,
+        2.0
+      );
+      assert.equal(serializedFromString.risk_flag_count, 4);
+      assert.equal(
+        serializedFromString.target_semantics,
+        "simulated_operational_suitability"
       );
     } finally {
       mockAiMode = "ok";

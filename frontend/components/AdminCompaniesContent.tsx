@@ -11,8 +11,14 @@ import {
   type AdminCompanyDetailData,
   type AdminCompanyListItem,
   type AdminCompanySummary,
+  type AdminCompanyVehicle,
 } from "@/lib/api/admin";
 import { openAuthorizedDocument } from "@/lib/api/company";
+import { AdminVehicleInspectionModal } from "@/components/AdminVehicleInspectionModal";
+import {
+  InspectionStatusBadge,
+  OperationalStatusBadge,
+} from "@/components/VehicleStatusBadges";
 
 
 type AdminGateState =
@@ -60,6 +66,8 @@ export function AdminCompaniesContent() {
 
   const [selectedDetail, setSelectedDetail] =
     useState<AdminCompanyDetailData | null>(null);
+  const [inspectingVehicle, setInspectingVehicle] =
+    useState<AdminCompanyVehicle | null>(null);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [reviewNote, setReviewNote] = useState("");
@@ -601,6 +609,63 @@ export function AdminCompaniesContent() {
                 )}
               </div>
 
+              <div className="space-y-3">
+                <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                  Armada Kendaraan Perusahaan ({selectedDetail.vehicles.length})
+                </h3>
+
+                {selectedDetail.vehicles.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-zinc-200 p-4 text-center text-xs text-zinc-500 dark:border-zinc-800">
+                    Perusahaan belum mendaftarkan kendaraan.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {selectedDetail.vehicles.map((veh) => (
+                      <div
+                        key={veh.id}
+                        className="flex flex-col gap-3 rounded-xl border border-zinc-200 p-3.5 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-sm font-bold text-zinc-900 dark:text-zinc-100">
+                              {veh.plate_number}
+                            </span>
+                            <span className="text-xs text-zinc-600 dark:text-zinc-400">
+                              ({veh.vehicle_type})
+                            </span>
+                            <OperationalStatusBadge status={veh.status} />
+                            <InspectionStatusBadge
+                              status={veh.inspection_status}
+                            />
+                          </div>
+                          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                            Inspeksi terakhir:{" "}
+                            {veh.latest_inspection
+                              ? `${new Date(
+                                  `${veh.latest_inspection.inspection_date}T00:00:00`
+                                ).toLocaleDateString("id-ID", {
+                                  dateStyle: "medium",
+                                })} · Inspektur: ${
+                                  veh.latest_inspection.inspected_by_username ||
+                                  "-"
+                                } (${veh.inspections_count} riwayat)`
+                              : "Belum pernah diinspeksi"}
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setInspectingVehicle(veh)}
+                          className="shrink-0 cursor-pointer rounded-lg bg-purple-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-purple-700"
+                        >
+                          Catat Inspeksi
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <div className="space-y-3 rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
                 <label
                   htmlFor="admin-review-note"
@@ -659,6 +724,22 @@ export function AdminCompaniesContent() {
             </div>
           </div>
         </div>
+      )}
+      {inspectingVehicle && selectedDetail && (
+        <AdminVehicleInspectionModal
+          key={inspectingVehicle.id}
+          initialVehicle={inspectingVehicle}
+          companyName={selectedDetail.company.name}
+          onClose={() => setInspectingVehicle(null)}
+          onInspectionRecorded={async () => {
+            const refreshed = await fetchAdminCompanyDetail(
+              selectedDetail.company.id
+            );
+            if (refreshed.ok) {
+              setSelectedDetail(refreshed.data);
+            }
+          }}
+        />
       )}
     </div>
   );

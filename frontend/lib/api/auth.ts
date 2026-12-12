@@ -88,14 +88,21 @@ export async function authFetch<T>(
     method: "GET" | "POST" | "PATCH";
     body?: unknown;
     signal?: AbortSignal;
+    timeoutMs?: number;
   }
 ): Promise<AuthApiResult<T>> {
   const baseUrl = getBackendBaseUrl();
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   const url = `${baseUrl}${normalizedPath}`;
+  const resolvedTimeoutMs =
+    typeof options.timeoutMs === "number" &&
+    Number.isFinite(options.timeoutMs) &&
+    options.timeoutMs > 0
+      ? options.timeoutMs
+      : AUTH_REQUEST_TIMEOUT_MS;
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), AUTH_REQUEST_TIMEOUT_MS);
+  const timeoutId = setTimeout(() => controller.abort(), resolvedTimeoutMs);
 
   const onExternalAbort = () => controller.abort();
   options.signal?.addEventListener("abort", onExternalAbort, { once: true });

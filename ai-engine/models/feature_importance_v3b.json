@@ -1,0 +1,132 @@
+{
+  "model_version": "3.1.0",
+  "recommended_model_type": "LogisticRegression (sigmoid_calibrated)",
+  "validation_permutation_importance_pr_auc_8_raw_inputs": {
+    "logistic_regression_quantile_spline": [
+      {
+        "feature": "delivery_deadline_slack_hours",
+        "pr_auc_drop_mean": 0.230403,
+        "pr_auc_drop_std": 0.008211
+      },
+      {
+        "feature": "turnaround_time_hours",
+        "pr_auc_drop_mean": 0.183787,
+        "pr_auc_drop_std": 0.007029
+      },
+      {
+        "feature": "vehicle_inspection_status",
+        "pr_auc_drop_mean": 0.077962,
+        "pr_auc_drop_std": 0.004668
+      },
+      {
+        "feature": "weight_utilization_ratio",
+        "pr_auc_drop_mean": 0.059015,
+        "pr_auc_drop_std": 0.00448
+      },
+      {
+        "feature": "estimated_return_duration_hours",
+        "pr_auc_drop_mean": 0.046688,
+        "pr_auc_drop_std": 0.003696
+      },
+      {
+        "feature": "volume_utilization_ratio",
+        "pr_auc_drop_mean": 0.027135,
+        "pr_auc_drop_std": 0.002766
+      },
+      {
+        "feature": "pickup_to_departure_buffer_hours",
+        "pr_auc_drop_mean": 0.001225,
+        "pr_auc_drop_std": 0.000609
+      },
+      {
+        "feature": "has_vehicle_preference",
+        "pr_auc_drop_mean": -0.001199,
+        "pr_auc_drop_std": 0.000773
+      }
+    ],
+    "hist_gradient_boosting": [
+      {
+        "feature": "delivery_deadline_slack_hours",
+        "pr_auc_drop_mean": 0.230758,
+        "pr_auc_drop_std": 0.008691
+      },
+      {
+        "feature": "turnaround_time_hours",
+        "pr_auc_drop_mean": 0.186575,
+        "pr_auc_drop_std": 0.007098
+      },
+      {
+        "feature": "vehicle_inspection_status",
+        "pr_auc_drop_mean": 0.079063,
+        "pr_auc_drop_std": 0.004022
+      },
+      {
+        "feature": "estimated_return_duration_hours",
+        "pr_auc_drop_mean": 0.047813,
+        "pr_auc_drop_std": 0.005605
+      },
+      {
+        "feature": "weight_utilization_ratio",
+        "pr_auc_drop_mean": 0.046696,
+        "pr_auc_drop_std": 0.003448
+      },
+      {
+        "feature": "volume_utilization_ratio",
+        "pr_auc_drop_mean": 0.030532,
+        "pr_auc_drop_std": 0.002355
+      },
+      {
+        "feature": "pickup_to_departure_buffer_hours",
+        "pr_auc_drop_mean": 0.001878,
+        "pr_auc_drop_std": 0.000722
+      },
+      {
+        "feature": "has_vehicle_preference",
+        "pr_auc_drop_mean": 1.1e-05,
+        "pr_auc_drop_std": 0.00058
+      }
+    ],
+    "random_forest": [
+      {
+        "feature": "delivery_deadline_slack_hours",
+        "pr_auc_drop_mean": 0.236735,
+        "pr_auc_drop_std": 0.009172
+      },
+      {
+        "feature": "turnaround_time_hours",
+        "pr_auc_drop_mean": 0.173438,
+        "pr_auc_drop_std": 0.006335
+      },
+      {
+        "feature": "vehicle_inspection_status",
+        "pr_auc_drop_mean": 0.073342,
+        "pr_auc_drop_std": 0.004347
+      },
+      {
+        "feature": "weight_utilization_ratio",
+        "pr_auc_drop_mean": 0.045126,
+        "pr_auc_drop_std": 0.001907
+      },
+      {
+        "feature": "estimated_return_duration_hours",
+        "pr_auc_drop_mean": 0.043666,
+        "pr_auc_drop_std": 0.004546
+      },
+      {
+        "feature": "volume_utilization_ratio",
+        "pr_auc_drop_mean": 0.028385,
+        "pr_auc_drop_std": 0.00238
+      },
+      {
+        "feature": "pickup_to_departure_buffer_hours",
+        "pr_auc_drop_mean": 0.001723,
+        "pr_auc_drop_std": 0.000829
+      },
+      {
+        "feature": "has_vehicle_preference",
+        "pr_auc_drop_mean": -0.000172,
+        "pr_auc_drop_std": 9.3e-05
+      }
+    ]
+  }
+}

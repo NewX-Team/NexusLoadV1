@@ -164,3 +164,37 @@ class OpportunityModelInfoResponse(BaseModel):
     hyperparameters: Dict[str, Any]
     training_metrics: Dict[str, Any]
     disclaimer: str
+
+
+class OperationalRiskFlagSchema(BaseModel):
+    """Structured deterministic operational risk flag (V3B)."""
+
+    code: str
+    severity: str
+    title: str
+    description: str
+    evidence: Dict[str, Any]
+    threshold: Dict[str, Any]
+    flag_version: str
+
+
+class ScoredCandidateV3B(ScoredCandidate):
+    """V3B candidate score output including score-independent operational risk flags."""
+
+    risk_flags: List[OperationalRiskFlagSchema] = Field(default_factory=list)
+    risk_flag_count: int = Field(default=0, ge=0)
+
+
+class OpportunityScoreResponseV3B(OpportunityScoreResponse):
+    """Response schema for V3B opportunity scoring."""
+
+    target_semantics: str = "simulated_operational_suitability"
+    risk_flag_version: str = "1.0.0"
+    candidates: List[ScoredCandidateV3B]
+
+
+class OpportunityModelInfoResponseV3B(OpportunityModelInfoResponse):
+    """Response schema for V3B model metadata."""
+
+    target_semantics: str = "simulated_operational_suitability"
+    risk_flag_version: str = "1.0.0"

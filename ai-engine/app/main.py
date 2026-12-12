@@ -17,6 +17,7 @@ from app.services.opportunity_scoring_service import (
     scoring_service,
     scoring_service_v2,
     scoring_service_v3,
+    scoring_service_v3b,
 )
 
 APP_NAME = "Nexus Load AI Engine"
@@ -41,7 +42,7 @@ class RootResponse(BaseModel):
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    """Load V1, V2, and V3 ML model artifacts once on startup."""
+    """Load V1, V2, V3A, and V3B ML model artifacts once on startup."""
     try:
         scoring_service.load_artifacts()
         logger.info("Nexus Opportunity Engine V1 model artifacts loaded successfully.")
@@ -57,6 +58,11 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         logger.info("Nexus Opportunity Engine V3 model artifacts loaded successfully.")
     except ModelNotLoadedError as exc:
         logger.warning("AI Engine started without loaded V3 ML model: %s", exc)
+    try:
+        scoring_service_v3b.load_artifacts()
+        logger.info("Nexus Opportunity Engine V3B model artifacts loaded successfully.")
+    except ModelNotLoadedError as exc:
+        logger.warning("AI Engine started without loaded V3B ML model: %s", exc)
     yield
 
 

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import {
   fetchVehicleById,
   updateVehicleStatus,
+  type VehicleInspectionRecord,
   type VehicleOperationalStatus,
   type VehicleRecord,
 } from "@/lib/api/vehicles";
@@ -35,6 +36,7 @@ export function VehicleDetailModal({
   onStatusUpdated,
 }: VehicleDetailModalProps) {
   const [vehicle, setVehicle] = useState<VehicleRecord>(initialVehicle);
+  const [inspections, setInspections] = useState<VehicleInspectionRecord[]>([]);
   const [selectedStatus, setSelectedStatus] =
     useState<VehicleOperationalStatus>(initialVehicle.status);
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
@@ -50,6 +52,7 @@ export function VehicleDetailModal({
         return;
       }
       setVehicle(result.data.vehicle);
+      setInspections(result.data.inspections ?? []);
       setSelectedStatus(result.data.vehicle.status);
     });
 
@@ -168,6 +171,58 @@ export function VehicleDetailModal({
                 </span>
               )}
             </div>
+          </div>
+
+          <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 dark:border-zinc-800 dark:bg-zinc-950/40">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400">
+                Ringkasan Inspeksi Resmi (Read-Only)
+              </p>
+              <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                {inspections.length} riwayat
+              </span>
+            </div>
+
+            {inspections.length === 0 ? (
+              <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
+                Belum ada catatan inspeksi resmi dari Super Admin.
+              </p>
+            ) : (
+              <div className="mt-2.5 space-y-1.5 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-zinc-900 dark:text-zinc-100">
+                    {new Date(
+                      `${inspections[0].inspection_date}T00:00:00`
+                    ).toLocaleDateString("id-ID", { dateStyle: "medium" })}
+                  </span>
+                  <InspectionStatusBadge
+                    status={inspections[0].condition_status}
+                  />
+                  <span className="text-zinc-500 dark:text-zinc-400">
+                    · Inspektur: {inspections[0].inspected_by_username || "-"}
+                  </span>
+                </div>
+                {inspections[0].findings && (
+                  <p className="text-zinc-700 dark:text-zinc-300">
+                    <strong>Temuan:</strong> {inspections[0].findings}
+                  </p>
+                )}
+                {inspections[0].recommended_action && (
+                  <p className="text-zinc-700 dark:text-zinc-300">
+                    <strong>Tindakan:</strong>{" "}
+                    {inspections[0].recommended_action}
+                  </p>
+                )}
+                {inspections[0].next_inspection_date && (
+                  <p className="text-zinc-500 dark:text-zinc-400">
+                    Jadwal inspeksi berikutnya:{" "}
+                    {new Date(
+                      `${inspections[0].next_inspection_date}T00:00:00`
+                    ).toLocaleDateString("id-ID", { dateStyle: "medium" })}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">

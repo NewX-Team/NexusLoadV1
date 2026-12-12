@@ -284,6 +284,12 @@ export function DashboardContent() {
                   >
                     Booking
                   </Link>
+                  <Link
+                    href="/dashboard/backhaul"
+                    className="rounded-xl border border-slate-300 bg-slate-100 px-3.5 py-1.5 text-xs font-semibold text-slate-800 transition hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                  >
+                    Peluang Backhaul AI
+                  </Link>
                   <span
                     className={`rounded-full px-3 py-1 font-mono text-xs font-medium ${
                       company_membership.verification_status === "verified"

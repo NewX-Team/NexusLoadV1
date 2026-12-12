@@ -1,5 +1,6 @@
 import { getDatabasePool } from "../config/database.js";
 import { getCompanyProfileByUserId } from "./companyService.js";
+import { listVehicleInspectionsByVehicleId } from "./vehicleInspectionService.js";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -33,7 +34,7 @@ function assertValidUuid(id) {
   }
 }
 
-function serializeVehicle(row) {
+export function serializeVehicle(row) {
   return {
     id: row.id,
     company_id: row.company_id,
@@ -358,6 +359,20 @@ export async function getCompanyVehicleById(userId, vehicleId) {
   }
 
   return serializeVehicle(result.rows[0]);
+}
+
+/**
+ * Mengambil detail kendaraan milik perusahaan beserta riwayat inspeksi (read-only).
+ */
+export async function getCompanyVehicleDetailWithInspections(userId, vehicleId) {
+  const vehicle = await getCompanyVehicleById(userId, vehicleId);
+  const pool = getDatabasePool();
+  const inspections = await listVehicleInspectionsByVehicleId(pool, vehicle.id);
+
+  return {
+    vehicle,
+    inspections,
+  };
 }
 
 /**

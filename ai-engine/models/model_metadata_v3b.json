@@ -1,0 +1,273 @@
+{
+  "model_name": "nexus_opportunity_engine_v3b",
+  "model_version": "3.1.0",
+  "dataset_version": "3.1.0",
+  "feature_engineering_version": "3.1.0",
+  "recommended_model_type": "LogisticRegression (sigmoid_calibrated)",
+  "base_model_type": "LogisticRegression",
+  "selected_family": "logistic_regression_quantile_spline",
+  "calibration_method": "sigmoid",
+  "target_column": "opportunity_suitability",
+  "target_semantics": "simulated_operational_suitability",
+  "output_score_name": "opportunity_suitability_score",
+  "training_seed": 20261211,
+  "trained_at": "2026-12-12T12:38:33.770400+00:00",
+  "cv_strategy": "StratifiedGroupKFold(n_splits=5, group='scenario_group_id')",
+  "score_disclaimer": "opportunity_suitability_score represents simulated_operational_suitability learned from Synthetic Dataset V3B (18,000 eligible samples); NOT real booking probability, NOT customer acceptance probability, NOT actual financial profit, and NOT real-world success probability.",
+  "feature_columns": [
+    "weight_utilization_ratio",
+    "volume_utilization_ratio",
+    "turnaround_time_hours",
+    "pickup_to_departure_buffer_hours",
+    "estimated_return_duration_hours",
+    "delivery_deadline_slack_hours",
+    "has_vehicle_preference",
+    "vehicle_inspection_status"
+  ],
+  "derived_features_inside_pipeline": [
+    "relative_deadline_slack",
+    "utilization_mean",
+    "utilization_imbalance",
+    "max_utilization_ratio",
+    "min_utilization_ratio",
+    "log1p_turnaround_hours",
+    "log1p_return_duration_hours",
+    "log1p_deadline_slack_hours",
+    "log1p_relative_deadline_slack",
+    "log1p_pickup_buffer_hours",
+    "tight_rel_slack_x_long_trip",
+    "very_tight_abs_slack_x_short_turn",
+    "near_full_x_needs_attention",
+    "high_util_x_long_trip",
+    "imbalance_x_deadline_pressure",
+    "long_turnaround_x_low_util",
+    "needs_attention_x_long_trip",
+    "heavy_load_x_tight_buffer",
+    "imbalance_x_rush_turn",
+    "sweet_util_x_healthy_turn"
+  ],
+  "numeric_features": [
+    "weight_utilization_ratio",
+    "volume_utilization_ratio",
+    "turnaround_time_hours",
+    "estimated_return_duration_hours",
+    "delivery_deadline_slack_hours",
+    "relative_deadline_slack",
+    "utilization_mean",
+    "utilization_imbalance",
+    "max_utilization_ratio",
+    "min_utilization_ratio",
+    "log1p_turnaround_hours",
+    "log1p_return_duration_hours",
+    "log1p_deadline_slack_hours",
+    "log1p_relative_deadline_slack",
+    "pickup_to_departure_buffer_hours",
+    "log1p_pickup_buffer_hours",
+    "has_vehicle_preference",
+    "tight_rel_slack_x_long_trip",
+    "very_tight_abs_slack_x_short_turn",
+    "near_full_x_needs_attention",
+    "high_util_x_long_trip",
+    "imbalance_x_deadline_pressure",
+    "long_turnaround_x_low_util",
+    "needs_attention_x_long_trip",
+    "heavy_load_x_tight_buffer",
+    "imbalance_x_rush_turn",
+    "sweet_util_x_healthy_turn"
+  ],
+  "categorical_features": [
+    "vehicle_inspection_status"
+  ],
+  "preprocessing_summary": {
+    "feature_engineering": "DerivedOpportunityFeaturesV3B@3.1.0",
+    "quantile_spline_knotting": "Separated dense continuous features from binary & 2.0h-mode pickup buffer",
+    "calibration": "sigmoid",
+    "group_cv_folds": 5
+  },
+  "feature_observed_ranges": {
+    "weight_utilization_ratio": {
+      "min": 0.01,
+      "max": 1.0,
+      "p1": 0.013591,
+      "p99": 0.997938
+    },
+    "volume_utilization_ratio": {
+      "min": 0.01,
+      "max": 1.0,
+      "p1": 0.02151,
+      "p99": 1.0
+    },
+    "turnaround_time_hours": {
+      "min": 1.0,
+      "max": 72.0,
+      "p1": 1.0,
+      "p99": 70.966667
+    },
+    "pickup_to_departure_buffer_hours": {
+      "min": 0.5,
+      "max": 12.0,
+      "p1": 0.55,
+      "p99": 10.832833
+    },
+    "estimated_return_duration_hours": {
+      "min": 1.55,
+      "max": 59.7,
+      "p1": 2.083333,
+      "p99": 53.165167
+    },
+    "delivery_deadline_slack_hours": {
+      "min": 0.0,
+      "max": 72.0,
+      "p1": 0.016667,
+      "p99": 72.0
+    },
+    "has_vehicle_preference": {
+      "min": 0.0,
+      "max": 1.0,
+      "p1": 0.0,
+      "p99": 1.0
+    }
+  },
+  "categorical_observed_values": {
+    "vehicle_inspection_status": [
+      "fit",
+      "needs_attention",
+      "unknown"
+    ]
+  },
+  "selected_hyperparameters": {
+    "n_knots": 7,
+    "C": 0.1
+  },
+  "thresholds": {
+    "default_operational_threshold": 0.5
+  },
+  "splits": {
+    "train_rows": 12614,
+    "validation_rows": 2690,
+    "test_rows": 2696,
+    "train_plus_validation_rows": 15304,
+    "group_column": "scenario_group_id"
+  },
+  "artifacts": {
+    "recommended_model_file": "opportunity_model_v3b.joblib",
+    "training_metrics_file": "training_metrics_v3b.json",
+    "feature_importance_file": "feature_importance_v3b.json"
+  },
+  "recommended_model_sha256": "8e4274114bc50cc9e80c95fd1f8a4ad4d5a71e823a17befa40371da59f0dc56c",
+  "test_summary": {
+    "roc_auc": 0.9239,
+    "pr_auc": 0.8811,
+    "precision": 0.8018,
+    "recall": 0.8274,
+    "f1_score_at_0_5": 0.8144,
+    "precision_at_3_relevant_groups": 0.6461,
+    "ndcg_at_3": 0.9025,
+    "brier_score": 0.108,
+    "log_loss": 0.3435,
+    "ece": 0.015,
+    "mce": 0.048
+  },
+  "slice_test_summary": {
+    "tight_rel_slack_0_25": {
+      "row_count": 1048,
+      "pr_auc": 0.6749,
+      "roc_auc": 0.9097,
+      "f1_score": 0.5776,
+      "brier_score": 0.0701,
+      "ece": 0.0251,
+      "mce": 0.1227,
+      "ndcg_at_3": 0.9091
+    },
+    "very_tight_slack_0_5h": {
+      "row_count": 525,
+      "pr_auc": 0.4679,
+      "roc_auc": 0.9302,
+      "f1_score": 0.375,
+      "brier_score": 0.0325,
+      "ece": 0.0304,
+      "mce": 0.2578,
+      "ndcg_at_3": 0.9042
+    },
+    "ultra_low_fill_0_12": {
+      "row_count": 677,
+      "pr_auc": 0.6827,
+      "roc_auc": 0.8889,
+      "f1_score": 0.6564,
+      "brier_score": 0.1158,
+      "ece": 0.0215,
+      "mce": 0.1067,
+      "ndcg_at_3": 0.9324
+    },
+    "near_full_95": {
+      "row_count": 432,
+      "pr_auc": 0.7743,
+      "roc_auc": 0.8799,
+      "f1_score": 0.723,
+      "brier_score": 0.1324,
+      "ece": 0.0501,
+      "mce": 0.142,
+      "ndcg_at_3": 0.9518
+    },
+    "long_turnaround_24_72h": {
+      "row_count": 650,
+      "pr_auc": 0.686,
+      "roc_auc": 0.9136,
+      "f1_score": 0.6347,
+      "brier_score": 0.0677,
+      "ece": 0.019,
+      "mce": 0.1596,
+      "ndcg_at_3": 0.948
+    },
+    "insp_needs_attention": {
+      "row_count": 526,
+      "pr_auc": 0.7279,
+      "roc_auc": 0.905,
+      "f1_score": 0.6481,
+      "brier_score": 0.1015,
+      "ece": 0.0313,
+      "mce": 0.206,
+      "ndcg_at_3": 0.8376
+    },
+    "needs_attn_and_long_or_heavy": {
+      "row_count": 285,
+      "pr_auc": 0.6214,
+      "roc_auc": 0.8899,
+      "f1_score": 0.5641,
+      "brier_score": 0.0905,
+      "ece": 0.0308,
+      "mce": 0.3116,
+      "ndcg_at_3": 0.8536
+    },
+    "tight_slack_and_short_turn": {
+      "row_count": 294,
+      "pr_auc": 0.6028,
+      "roc_auc": 0.9124,
+      "f1_score": 0.4138,
+      "brier_score": 0.0472,
+      "ece": 0.0394,
+      "mce": 0.3203,
+      "ndcg_at_3": 0.9223
+    },
+    "severe_imbalance_50": {
+      "row_count": 354,
+      "pr_auc": 0.8032,
+      "roc_auc": 0.9262,
+      "f1_score": 0.7843,
+      "brier_score": 0.0952,
+      "ece": 0.039,
+      "mce": 0.1133,
+      "ndcg_at_3": 0.9574
+    },
+    "pickup_buffer_2h": {
+      "row_count": 1264,
+      "pr_auc": 0.8884,
+      "roc_auc": 0.9242,
+      "f1_score": 0.821,
+      "brier_score": 0.1095,
+      "ece": 0.019,
+      "mce": 0.0652,
+      "ndcg_at_3": 0.9536
+    }
+  }
+}

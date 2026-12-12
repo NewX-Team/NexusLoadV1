@@ -12,6 +12,24 @@ export type VehicleInspectionStatus =
   | "needs_attention"
   | "not_roadworthy";
 
+export type OfficialVehicleInspectionResult =
+  | "fit"
+  | "needs_attention"
+  | "not_roadworthy";
+
+export interface VehicleInspectionRecord {
+  id: string;
+  vehicle_id: string;
+  inspected_by: string;
+  inspected_by_username: string | null;
+  inspection_date: string;
+  condition_status: VehicleInspectionStatus;
+  findings: string | null;
+  recommended_action: string | null;
+  next_inspection_date: string | null;
+  created_at: string;
+}
+
 export interface VehicleRecord {
   id: string;
   company_id: string;
@@ -81,8 +99,16 @@ export function fetchVehicles(
 export function fetchVehicleById(
   id: string,
   signal?: AbortSignal
-): Promise<AuthApiResult<{ vehicle: VehicleRecord }>> {
-  return authFetch<{ vehicle: VehicleRecord }>(`/api/vehicles/${id}`, {
+): Promise<
+  AuthApiResult<{
+    vehicle: VehicleRecord;
+    inspections?: VehicleInspectionRecord[];
+  }>
+> {
+  return authFetch<{
+    vehicle: VehicleRecord;
+    inspections?: VehicleInspectionRecord[];
+  }>(`/api/vehicles/${id}`, {
     method: "GET",
     signal,
   });

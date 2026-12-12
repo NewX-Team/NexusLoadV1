@@ -1,5 +1,6 @@
 import { getDatabasePool } from "../config/database.js";
 import { CompanyError } from "./companyService.js";
+import { listCompanyVehiclesWithLatestInspectionForAdmin } from "./vehicleInspectionService.js";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -109,7 +110,7 @@ export async function getCompanyDetailForAdmin(companyId) {
 
   const pool = getDatabasePool();
 
-  const [companyRes, docsRes] = await Promise.all([
+  const [companyRes, docsRes, vehicles] = await Promise.all([
     pool.query(
       `SELECT
          c.id,
@@ -153,6 +154,7 @@ export async function getCompanyDetailForAdmin(companyId) {
        ORDER BY cd.uploaded_at DESC`,
       [companyId]
     ),
+    listCompanyVehiclesWithLatestInspectionForAdmin(companyId),
   ]);
 
   const company = companyRes.rows[0];
@@ -169,6 +171,7 @@ export async function getCompanyDetailForAdmin(companyId) {
       ...doc,
       download_url: `/api/admin/documents/${doc.id}/file`,
     })),
+    vehicles,
   };
 }
 

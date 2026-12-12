@@ -1,4 +1,11 @@
 import { authFetch, type AuthApiResult } from "@/lib/api/auth";
+import type {
+  OfficialVehicleInspectionResult,
+  VehicleInspectionRecord,
+  VehicleInspectionStatus,
+  VehicleOperationalStatus,
+  VehicleRecord,
+} from "@/lib/api/vehicles";
 
 export interface AdminCompanySummary {
   total: number;
@@ -41,6 +48,23 @@ export interface AdminCompanyDocument {
   download_url: string;
 }
 
+export interface AdminVehicleLatestInspection {
+  id: string;
+  inspection_date: string;
+  condition_status: VehicleInspectionStatus;
+  findings: string | null;
+  recommended_action: string | null;
+  next_inspection_date: string | null;
+  inspected_by_username: string | null;
+  created_at: string;
+}
+
+export interface AdminCompanyVehicle extends VehicleRecord {
+  status: VehicleOperationalStatus;
+  inspections_count: number;
+  latest_inspection: AdminVehicleLatestInspection | null;
+}
+
 export interface AdminCompanyDetailData {
   company: {
     id: string;
@@ -58,6 +82,27 @@ export interface AdminCompanyDetailData {
     owner_email: string | null;
   };
   documents: AdminCompanyDocument[];
+  vehicles: AdminCompanyVehicle[];
+}
+
+export interface AdminVehicleInspectionsData {
+  vehicle: VehicleRecord & { company_name?: string };
+  inspections: VehicleInspectionRecord[];
+}
+
+export interface RecordVehicleInspectionPayload {
+  inspection_date: string;
+  condition_status: OfficialVehicleInspectionResult;
+  findings?: string;
+  recommended_action?: string;
+  next_inspection_date?: string;
+}
+
+export interface RecordVehicleInspectionResponseData {
+  inspection: VehicleInspectionRecord;
+  vehicle: VehicleRecord;
+  active_trips_count: number;
+  operational_status_note: string | null;
 }
 
 export function fetchAdminCompanies(
@@ -103,6 +148,32 @@ export function verifyCompanyByAdmin(
     `/api/admin/companies/${companyId}/verification`,
     {
       method: "PATCH",
+      body: payload,
+    }
+  );
+}
+
+export function fetchAdminVehicleInspections(
+  vehicleId: string,
+  signal?: AbortSignal
+): Promise<AuthApiResult<AdminVehicleInspectionsData>> {
+  return authFetch<AdminVehicleInspectionsData>(
+    `/api/admin/vehicles/${vehicleId}/inspections`,
+    {
+      method: "GET",
+      signal,
+    }
+  );
+}
+
+export function recordAdminVehicleInspection(
+  vehicleId: string,
+  payload: RecordVehicleInspectionPayload
+): Promise<AuthApiResult<RecordVehicleInspectionResponseData>> {
+  return authFetch<RecordVehicleInspectionResponseData>(
+    `/api/admin/vehicles/${vehicleId}/inspections`,
+    {
+      method: "POST",
       body: payload,
     }
   );
