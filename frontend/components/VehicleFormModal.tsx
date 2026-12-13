@@ -1,11 +1,18 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { X } from "lucide-react";
 import {
   createVehicle,
   updateVehicle,
   type VehicleRecord,
 } from "@/lib/api/vehicles";
+import {
+  ConsoleAlert,
+  consoleAccentBtnClass,
+  consoleInputClass,
+  consoleSecondaryBtnClass,
+} from "@/components/ConsolePrimitives";
 
 const PRESET_CARGO_TYPES = [
   "General Cargo",
@@ -156,19 +163,22 @@ export function VehicleFormModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2133]/70 p-4"
       role="dialog"
       aria-modal="true"
     >
-      <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="flex items-start justify-between gap-4 border-b border-zinc-100 pb-4 dark:border-zinc-800">
+      <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-[6px] border border-[#18324B]/25 bg-[#FBF9F4] p-6">
+        <div className="flex items-start justify-between gap-4 border-b border-[#18324B]/14 pb-4">
           <div>
-            <h2 className="text-lg font-bold text-zinc-950 dark:text-zinc-50">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#9A4B28]">
+              Inventaris Armada
+            </p>
+            <h2 className="mt-0.5 text-lg font-bold text-[#18324B]">
               {mode === "create" ? "Tambah Kendaraan Baru" : "Edit Kendaraan"}
             </h2>
-            <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+            <p className="mt-1 text-xs text-[#18324B]/70">
               {mode === "create"
-                ? "Kendaraan baru otomatis berstatus aktif dan inspeksi 'unknown'."
+                ? "Kendaraan baru otomatis berstatus aktif dengan kondisi inspeksi belum diinspeksi."
                 : "Perbarui spesifikasi kendaraan milik perusahaan Anda."}
             </p>
           </div>
@@ -176,20 +186,17 @@ export function VehicleFormModal({
             type="button"
             onClick={onClose}
             disabled={isSubmitting}
-            className="cursor-pointer rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+            className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-[6px] border border-[#18324B]/18 text-[#18324B]/70 transition-colors hover:bg-[#ECE7DA] hover:text-[#18324B] sm:min-h-8 sm:min-w-8"
             aria-label="Tutup modal"
           >
-            ✕
+            <X className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
           </button>
         </div>
 
         {errorMessage && (
-          <div
-            role="alert"
-            className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900/70 dark:bg-rose-950/50 dark:text-rose-300"
-          >
+          <ConsoleAlert tone="error" className="mt-4">
             {errorMessage}
-          </div>
+          </ConsoleAlert>
         )}
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4" noValidate>
@@ -197,9 +204,9 @@ export function VehicleFormModal({
             <div>
               <label
                 htmlFor="vehicle-plate"
-                className="block text-sm font-medium text-zinc-800 dark:text-zinc-200"
+                className="block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
               >
-                Nomor Polisi <span className="text-rose-600">*</span>
+                Nomor Polisi <span className="text-[#8C3318]">*</span>
               </label>
               <input
                 id="vehicle-plate"
@@ -209,16 +216,16 @@ export function VehicleFormModal({
                 value={plateNumber}
                 onChange={(e) => setPlateNumber(e.target.value)}
                 placeholder="B 1234 XYZ"
-                className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm uppercase text-zinc-900 placeholder:normal-case placeholder:text-zinc-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                className={`${consoleInputClass} mt-1.5 font-mono uppercase placeholder:font-sans placeholder:normal-case`}
               />
             </div>
 
             <div>
               <label
                 htmlFor="vehicle-type"
-                className="block text-sm font-medium text-zinc-800 dark:text-zinc-200"
+                className="block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
               >
-                Tipe Kendaraan <span className="text-rose-600">*</span>
+                Tipe Kendaraan <span className="text-[#8C3318]">*</span>
               </label>
               <input
                 id="vehicle-type"
@@ -228,36 +235,41 @@ export function VehicleFormModal({
                 value={vehicleType}
                 onChange={(e) => setVehicleType(e.target.value)}
                 placeholder="CDD Box / Wingbox / Fuso"
-                className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                className={`${consoleInputClass} mt-1.5`}
               />
             </div>
           </div>
 
           <div className="flex flex-wrap gap-1.5">
-            {SUGGESTED_VEHICLE_TYPES.map((typeOption) => (
-              <button
-                key={typeOption}
-                type="button"
-                disabled={isSubmitting}
-                onClick={() => setVehicleType(typeOption)}
-                className={`cursor-pointer rounded-full border px-2.5 py-0.5 text-xs transition ${
-                  vehicleType.trim().toLowerCase() === typeOption.toLowerCase()
-                    ? "border-blue-600 bg-blue-600 text-white"
-                    : "border-zinc-200 bg-zinc-50 text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
-                }`}
-              >
-                {typeOption}
-              </button>
-            ))}
+            {SUGGESTED_VEHICLE_TYPES.map((typeOption) => {
+              const active =
+                vehicleType.trim().toLowerCase() === typeOption.toLowerCase();
+              return (
+                <button
+                  key={typeOption}
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => setVehicleType(typeOption)}
+                  className={`cursor-pointer rounded-[4px] border px-2.5 py-1 text-xs font-medium transition-colors ${
+                    active
+                      ? "border-[#18324B] bg-[#18324B] text-[#F4F1E8]"
+                      : "border-[#18324B]/18 bg-[#ECE7DA]/70 text-[#18324B] hover:bg-[#ECE7DA]"
+                  }`}
+                >
+                  {typeOption}
+                </button>
+              );
+            })}
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label
                 htmlFor="vehicle-weight"
-                className="block text-sm font-medium text-zinc-800 dark:text-zinc-200"
+                className="block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
               >
-                Kapasitas Berat Maks. (kg) <span className="text-rose-600">*</span>
+                Kapasitas Berat Maks. (kg){" "}
+                <span className="text-[#8C3318]">*</span>
               </label>
               <input
                 id="vehicle-weight"
@@ -269,16 +281,17 @@ export function VehicleFormModal({
                 value={maxWeightKg}
                 onChange={(e) => setMaxWeightKg(e.target.value)}
                 placeholder="4000"
-                className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                className={`${consoleInputClass} mt-1.5 font-mono`}
               />
             </div>
 
             <div>
               <label
                 htmlFor="vehicle-volume"
-                className="block text-sm font-medium text-zinc-800 dark:text-zinc-200"
+                className="block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
               >
-                Kapasitas Volume Maks. (m³) <span className="text-rose-600">*</span>
+                Kapasitas Volume Maks. (m³){" "}
+                <span className="text-[#8C3318]">*</span>
               </label>
               <input
                 id="vehicle-volume"
@@ -290,13 +303,13 @@ export function VehicleFormModal({
                 value={maxVolumeM3}
                 onChange={(e) => setMaxVolumeM3(e.target.value)}
                 placeholder="16.5"
-                className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                className={`${consoleInputClass} mt-1.5 font-mono`}
               />
             </div>
           </div>
 
           <div className="space-y-2.5">
-            <span className="block text-sm font-medium text-zinc-800 dark:text-zinc-200">
+            <span className="block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]">
               Jenis Barang yang Dapat Diangkut
             </span>
 
@@ -312,10 +325,10 @@ export function VehicleFormModal({
                     type="button"
                     disabled={isSubmitting}
                     onClick={() => toggleCargoType(category)}
-                    className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition ${
+                    className={`cursor-pointer rounded-[4px] border px-3 py-1 text-xs font-semibold transition-colors ${
                       isSelected
-                        ? "border-blue-600 bg-blue-600 text-white"
-                        : "border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                        ? "border-[#18324B] bg-[#18324B] text-[#F4F1E8]"
+                        : "border-[#18324B]/18 bg-[#ECE7DA]/70 text-[#18324B] hover:bg-[#ECE7DA]"
                     }`}
                   >
                     {isSelected ? `✓ ${category}` : category}
@@ -329,13 +342,13 @@ export function VehicleFormModal({
                 {customTags.map((tag) => (
                   <span
                     key={tag}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-medium text-blue-800 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-200"
+                    className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#C8754D]/45 bg-[#C8754D]/12 px-2.5 py-1 text-xs font-medium text-[#8C3F19]"
                   >
                     {tag}
                     <button
                       type="button"
                       onClick={() => toggleCargoType(tag)}
-                      className="cursor-pointer text-blue-600 hover:text-blue-900 dark:text-blue-300"
+                      className="cursor-pointer font-bold text-[#8C3F19] hover:text-[#7C2D12]"
                       aria-label={`Hapus ${tag}`}
                     >
                       ×
@@ -358,25 +371,26 @@ export function VehicleFormModal({
                   }
                 }}
                 placeholder="Tambah kategori barang lainnya..."
-                className="flex-1 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                aria-label="Tambah kategori barang kustom"
+                className={consoleInputClass}
               />
               <button
                 type="button"
                 disabled={isSubmitting || !customCargoInput.trim()}
                 onClick={handleAddCustomCargo}
-                className="cursor-pointer rounded-xl border border-zinc-300 bg-zinc-50 px-3.5 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                className={consoleSecondaryBtnClass}
               >
                 Tambah
               </button>
             </div>
           </div>
 
-          <div className="flex flex-col-reverse gap-3 border-t border-zinc-100 pt-4 sm:flex-row sm:justify-end dark:border-zinc-800">
+          <div className="flex flex-col-reverse gap-3 border-t border-[#18324B]/14 pt-4 sm:flex-row sm:justify-end">
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="cursor-pointer rounded-xl border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              className={consoleSecondaryBtnClass}
             >
               Batal
             </button>
@@ -384,10 +398,10 @@ export function VehicleFormModal({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+              className={consoleAccentBtnClass}
             >
               {isSubmitting && (
-                <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#FBF9F4] border-t-transparent" />
               )}
               {isSubmitting
                 ? "Menyimpan..."

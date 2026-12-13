@@ -1,73 +1,93 @@
 "use client";
 
-import type { OperationalRiskFlag, OperationalRiskSeverity } from "@/lib/api/backhaul";
+import type {
+  OperationalRiskFlag,
+  OperationalRiskSeverity,
+} from "@/lib/api/backhaul";
+import {
+  formatSeverityHuman,
+  humanizeOperationalRiskFlag,
+} from "@/lib/backhaul/humanize";
 
 const SEVERITY_META: Record<
-  "critical" | "high" | "medium" | "low",
-  { label: string; className: string; dotClassName: string }
+  "high" | "medium" | "low",
+  { className: string; barClassName: string }
 > = {
-  critical: {
-    label: "CRITICAL",
-    className:
-      "bg-rose-50 text-rose-800 ring-1 ring-rose-300 dark:bg-rose-950/70 dark:text-rose-200 dark:ring-rose-800",
-    dotClassName: "bg-rose-600 dark:bg-rose-400",
-  },
   high: {
-    label: "HIGH",
-    className:
-      "bg-rose-50 text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800",
-    dotClassName: "bg-rose-500 dark:bg-rose-400",
+    className: "border-[#8C3318]/45 bg-[#C8754D]/16 text-[#7C2D12]",
+    barClassName: "bg-[#8C3318]",
   },
   medium: {
-    label: "MEDIUM",
-    className:
-      "bg-amber-50 text-amber-800 ring-1 ring-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800",
-    dotClassName: "bg-amber-500 dark:bg-amber-400",
+    className: "border-[#C8754D]/55 bg-[#C8754D]/12 text-[#8C3F19]",
+    barClassName: "bg-[#C8754D]",
   },
   low: {
-    label: "LOW",
-    className:
-      "bg-zinc-100 text-zinc-700 ring-1 ring-zinc-300 dark:bg-zinc-800 dark:text-zinc-300 dark:ring-zinc-700",
-    dotClassName: "bg-zinc-500 dark:bg-zinc-400",
+    className: "border-[#18324B]/20 bg-[#ECE7DA] text-[#18324B]/78",
+    barClassName: "bg-[#18324B]/55",
   },
 };
 
-export function getOperationalRiskSeverityMeta(severity: OperationalRiskSeverity) {
-  const normalized = String(severity || "").toLowerCase();
-  if (
-    normalized === "critical" ||
-    normalized === "high" ||
-    normalized === "medium" ||
-    normalized === "low"
-  ) {
-    return SEVERITY_META[normalized];
-  }
-
+export function getOperationalRiskSeverityMeta(
+  severity: OperationalRiskSeverity
+) {
+  const human = formatSeverityHuman(severity);
+  const style = SEVERITY_META[human.tier];
   return {
-    label: String(severity || "INFO").toUpperCase(),
-    className:
-      "bg-zinc-100 text-zinc-700 ring-1 ring-zinc-300 dark:bg-zinc-800 dark:text-zinc-300 dark:ring-zinc-700",
-    dotClassName: "bg-zinc-500 dark:bg-zinc-400",
+    label: human.label,
+    tier: human.tier,
+    className: style.className,
+    barClassName: style.barClassName,
   };
 }
 
-export function OperationalRiskBadge({ flag }: { flag: OperationalRiskFlag }) {
-  const meta = getOperationalRiskSeverityMeta(flag.severity);
+export function OperationalRiskBadge({
+  flag,
+  showDescription = false,
+}: {
+  flag: OperationalRiskFlag;
+  showDescription?: boolean;
+}) {
+  const humanFlag = humanizeOperationalRiskFlag(flag);
+  const style = SEVERITY_META[humanFlag.severityTier];
+
+  if (showDescription) {
+    return (
+      <div
+        className={`min-w-0 rounded-[4px] border px-3 py-2 text-left ${style.className}`}
+      >
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span
+            className={`h-2.5 w-1 shrink-0 rounded-[1px] ${style.barClassName}`}
+            aria-hidden="true"
+          />
+          <span className="shrink-0 text-[11px] font-bold uppercase tracking-[0.04em]">
+            {humanFlag.severityLabel}
+          </span>
+          <span className="min-w-0 whitespace-normal break-words text-xs font-semibold">
+            {humanFlag.title}
+          </span>
+        </div>
+        <p className="mt-1 pl-3 text-xs leading-relaxed opacity-90">
+          {humanFlag.description}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <span
-      title={`${flag.code}: ${flag.description}`}
-      className={`inline-flex max-w-full min-w-0 items-start gap-1.5 rounded-lg px-2.5 py-1 text-left text-xs font-medium sm:items-center ${meta.className}`}
+      title={humanFlag.description}
+      className={`inline-flex max-w-full min-w-0 items-start gap-2 rounded-[4px] border px-2.5 py-1 text-left text-xs font-medium sm:items-center ${style.className}`}
     >
       <span
-        className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full sm:mt-0 ${meta.dotClassName}`}
+        className={`mt-1 h-2.5 w-1 shrink-0 rounded-[1px] sm:mt-0 ${style.barClassName}`}
         aria-hidden="true"
       />
-      <span className="shrink-0 font-mono text-[10px] font-semibold tracking-wide">
-        {meta.label}
+      <span className="shrink-0 text-[10px] font-bold uppercase tracking-wide">
+        {humanFlag.severityLabel}
       </span>
       <span className="min-w-0 whitespace-normal break-words leading-snug">
-        {flag.title}
+        {humanFlag.title}
       </span>
     </span>
   );

@@ -1,12 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { ExternalLink, FileText, Upload } from "lucide-react";
 import {
   fetchCompanyDocuments,
   openAuthorizedDocument,
   uploadCompanyDocument,
   type CompanyDocumentRecord,
 } from "@/lib/api/company";
+import {
+  ConsoleAlert,
+  VerificationStatusTag,
+  consoleInputClass,
+  consolePanelClass,
+  consolePrimaryBtnClass,
+  consoleSecondaryBtnClass,
+} from "@/components/ConsolePrimitives";
 
 const SUGGESTED_DOCUMENT_TYPES = [
   "NIB",
@@ -24,65 +33,45 @@ const VERIFICATION_BANNER_META: Record<
   {
     title: string;
     description: string;
-    containerClass: string;
-    titleClass: string;
-    textClass: string;
+    tone: "warning" | "info" | "success" | "error";
   }
 > = {
   pending: {
     title: "Menunggu Pengajuan Dokumen & Verifikasi",
     description:
       "Silakan unggah dokumen legalitas perusahaan (NIB/NPWP/SIUP) agar Super Admin dapat memverifikasi akun Anda. Perusahaan pending tetap dapat mencari transportasi, namun belum boleh menawarkan kapasitas armada atau mendaftarkan pengemudi.",
-    containerClass:
-      "border-amber-200 bg-amber-50/70 dark:border-amber-900/70 dark:bg-amber-950/30",
-    titleClass: "text-amber-900 dark:text-amber-200",
-    textClass: "text-amber-800 dark:text-amber-300",
+    tone: "warning",
   },
   under_review: {
     title: "Sedang Dalam Pemeriksaan Super Admin (under_review)",
     description:
       "Dokumen legalitas perusahaan Anda telah diterima dan sedang ditinjau oleh tim Super Admin. Anda tetap dapat mencari layanan transportasi sambil menunggu persetujuan.",
-    containerClass:
-      "border-sky-200 bg-sky-50/70 dark:border-sky-900/70 dark:bg-sky-950/30",
-    titleClass: "text-sky-900 dark:text-sky-200",
-    textClass: "text-sky-800 dark:text-sky-300",
+    tone: "info",
   },
   verified: {
     title: "Perusahaan Terverifikasi (verified)",
     description:
       "Perusahaan Anda telah terverifikasi dan dapat beroperasi penuh sebagai pencari maupun penyedia kapasitas armada. Status inspeksi masing-masing kendaraan tetap dikelola terpisah.",
-    containerClass:
-      "border-emerald-200 bg-emerald-50/70 dark:border-emerald-900/70 dark:bg-emerald-950/30",
-    titleClass: "text-emerald-900 dark:text-emerald-200",
-    textClass: "text-emerald-800 dark:text-emerald-300",
+    tone: "success",
   },
   rejected: {
     title: "Verifikasi Perusahaan Ditolak (rejected)",
     description:
       "Pengajuan verifikasi sebelumnya ditolak. Periksa catatan penolakan pada dokumen di bawah ini, lalu unggah dokumen perbaikan untuk mengajukan pemeriksaan ulang.",
-    containerClass:
-      "border-rose-200 bg-rose-50/70 dark:border-rose-900/70 dark:bg-rose-950/30",
-    titleClass: "text-rose-900 dark:text-rose-200",
-    textClass: "text-rose-800 dark:text-rose-300",
+    tone: "error",
   },
   suspended: {
     title: "Akun Perusahaan Ditangguhkan (suspended)",
     description:
       "Perusahaan Anda saat ini ditangguhkan. Hubungi administrator platform untuk informasi lebih lanjut.",
-    containerClass:
-      "border-rose-200 bg-rose-50/70 dark:border-rose-900/70 dark:bg-rose-950/30",
-    titleClass: "text-rose-900 dark:text-rose-200",
-    textClass: "text-rose-800 dark:text-rose-300",
+    tone: "error",
   },
 };
 
 const DOC_STATUS_CLASS: Record<string, string> = {
-  pending:
-    "bg-sky-50 text-sky-700 ring-1 ring-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:ring-sky-800",
-  approved:
-    "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800",
-  rejected:
-    "bg-rose-50 text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800",
+  pending: "border-[#C8754D]/55 bg-[#C8754D]/14 text-[#8C3F19]",
+  approved: "border-[#18324B] bg-[#18324B] text-[#F4F1E8]",
+  rejected: "border-[#8C3318]/48 bg-[#8C3318]/12 text-[#7C2D12]",
 };
 
 interface CompanyVerificationSectionProps {
@@ -208,71 +197,66 @@ export function CompanyVerificationSection({
   )?.review_note;
 
   return (
-    <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <section id="verifikasi" className={`${consolePanelClass} p-5 sm:p-6`}>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#18324B]/12 pb-4">
         <div>
-          <h2 className="text-lg font-semibold text-zinc-950 dark:text-zinc-50">
-            Verifikasi Perusahaan & Dokumen Legalitas
+          <h2 className="text-base font-bold text-[#18324B]">
+            Verifikasi Perusahaan &amp; Dokumen Legalitas
           </h2>
-          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-            Unggah dokumen legalitas perusahaan untuk diverifikasi oleh Super Admin.
+          <p className="mt-0.5 text-xs text-[#18324B]/70">
+            Unggah dokumen legalitas perusahaan untuk diverifikasi oleh Super
+            Admin.
           </p>
         </div>
 
-        <span className="rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 font-mono text-xs font-semibold text-zinc-800 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
-          Status Verifikasi: {verificationStatus}
-        </span>
+        <VerificationStatusTag status={verificationStatus} />
       </div>
 
-      <div className={`mt-4 rounded-xl border p-4 ${banner.containerClass}`}>
-        <p className={`text-sm font-semibold ${banner.titleClass}`}>
-          {banner.title}
-        </p>
-        <p className={`mt-1 text-sm ${banner.textClass}`}>
-          {banner.description}
-        </p>
+      <ConsoleAlert tone={banner.tone} title={banner.title} className="mt-4">
+        <p className="text-xs leading-relaxed">{banner.description}</p>
         {verificationStatus === "rejected" && latestRejectionNote && (
-          <div className="mt-3 rounded-lg border border-rose-300/70 bg-white/80 px-3.5 py-2.5 text-xs text-rose-900 dark:border-rose-800 dark:bg-zinc-950/60 dark:text-rose-200">
+          <div className="mt-2.5 rounded-[4px] border border-[#8C3318]/35 bg-[#FBF9F4] px-3 py-2 text-xs text-[#7C2D12]">
             <span className="font-semibold">Catatan Penolakan Terbaru:</span>{" "}
             {latestRejectionNote}
           </div>
         )}
-      </div>
+      </ConsoleAlert>
 
       {verificationStatus !== "suspended" && (
         <form
           onSubmit={handleUpload}
-          className="mt-5 space-y-4 rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 dark:border-zinc-800 dark:bg-zinc-950/50"
+          className="mt-5 space-y-4 rounded-[6px] border border-[#18324B]/14 bg-[#F4F1E8] p-4"
         >
-          <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-            {verificationStatus === "rejected"
-              ? "Ajukan Dokumen Perbaikan"
-              : "Unggah Dokumen Legalitas"}
-          </h3>
+          <div className="flex items-center gap-2">
+            <Upload
+              className="h-4 w-4 text-[#9A4B28]"
+              strokeWidth={1.8}
+              aria-hidden="true"
+            />
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[#18324B]">
+              {verificationStatus === "rejected"
+                ? "Ajukan Dokumen Perbaikan"
+                : "Unggah Dokumen Legalitas"}
+            </h3>
+          </div>
 
           {uploadError && (
-            <div
-              role="alert"
-              className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 dark:border-rose-900/70 dark:bg-rose-950/50 dark:text-rose-300"
-            >
-              {uploadError}
-            </div>
+            <ConsoleAlert tone="error">
+              <span className="text-xs">{uploadError}</span>
+            </ConsoleAlert>
           )}
 
           {uploadSuccess && (
-            <div
-              role="status"
-              className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/50 dark:text-emerald-300"
-            >
-              {uploadSuccess}
-            </div>
+            <ConsoleAlert tone="success">
+              <span className="text-xs">{uploadSuccess}</span>
+            </ConsoleAlert>
           )}
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label
                 htmlFor="doc-type-input"
-                className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                className="block text-xs font-semibold text-[#18324B]"
               >
                 Jenis Dokumen
               </label>
@@ -283,34 +267,38 @@ export function CompanyVerificationSection({
                 value={documentType}
                 onChange={(e) => setDocumentType(e.target.value)}
                 placeholder="NIB / NPWP / SIUP / Akta Pendirian"
-                className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                className={`mt-1.5 ${consoleInputClass}`}
               />
               <div className="mt-2 flex flex-wrap gap-1.5">
-                {SUGGESTED_DOCUMENT_TYPES.map((typeOption) => (
-                  <button
-                    key={typeOption}
-                    type="button"
-                    disabled={isUploading}
-                    onClick={() => setDocumentType(typeOption)}
-                    className={`cursor-pointer rounded-full border px-2.5 py-0.5 text-[11px] transition ${
-                      documentType.trim().toLowerCase() ===
-                      typeOption.toLowerCase()
-                        ? "border-blue-600 bg-blue-600 text-white"
-                        : "border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
-                    }`}
-                  >
-                    {typeOption}
-                  </button>
-                ))}
+                {SUGGESTED_DOCUMENT_TYPES.map((typeOption) => {
+                  const isSelected =
+                    documentType.trim().toLowerCase() ===
+                    typeOption.toLowerCase();
+                  return (
+                    <button
+                      key={typeOption}
+                      type="button"
+                      disabled={isUploading}
+                      onClick={() => setDocumentType(typeOption)}
+                      className={`cursor-pointer rounded-[4px] border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                        isSelected
+                          ? "border-[#18324B] bg-[#18324B] text-[#F4F1E8]"
+                          : "border-[#18324B]/20 bg-[#FBF9F4] text-[#18324B]/78 hover:bg-[#ECE7DA]"
+                      }`}
+                    >
+                      {typeOption}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
             <div>
               <label
                 htmlFor="doc-file-input"
-                className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                className="block text-xs font-semibold text-[#18324B]"
               >
-                File Dokumen (PDF, JPG, JPEG, PNG • Maks. 10 MB)
+                File Dokumen (PDF, JPG, JPEG, PNG · Maks. 10 MB)
               </label>
               <input
                 key={fileInputKey}
@@ -319,10 +307,10 @@ export function CompanyVerificationSection({
                 accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
                 disabled={isUploading}
                 onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
-                className="mt-1.5 block w-full cursor-pointer rounded-xl border border-zinc-300 bg-white px-3 py-1.5 text-xs text-zinc-700 file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-zinc-100 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-zinc-800 hover:file:bg-zinc-200 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:file:bg-zinc-800 dark:file:text-zinc-200"
+                className="mt-1.5 block min-h-10 w-full cursor-pointer rounded-[6px] border border-[#18324B]/22 bg-[#FBF9F4] px-3 py-1.5 text-xs text-[#18324B] file:mr-3 file:cursor-pointer file:rounded-[4px] file:border file:border-[#18324B]/20 file:bg-[#ECE7DA] file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-[#18324B] hover:file:bg-[#E2DDD0]"
               />
               {selectedFile && (
-                <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+                <p className="mt-1.5 font-mono text-[11px] text-[#18324B]/70">
                   Terpilih: {selectedFile.name} (
                   {(selectedFile.size / 1024).toFixed(1)} KB)
                 </p>
@@ -334,86 +322,99 @@ export function CompanyVerificationSection({
             <button
               type="submit"
               disabled={isUploading}
-              className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+              className={consolePrimaryBtnClass}
             >
               {isUploading && (
-                <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#F4F1E8] border-t-transparent" />
               )}
-              {isUploading ? "Mengunggah..." : "Unggah Dokumen"}
+              <span>{isUploading ? "Mengunggah..." : "Unggah Dokumen"}</span>
             </button>
           </div>
         </form>
       )}
 
       <div className="mt-6 space-y-3">
-        <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-          Riwayat Dokumen yang Dikirim ({documents.length})
+        <h3 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#18324B]">
+          <FileText className="h-3.5 w-3.5 text-[#18324B]/70" />
+          <span>Riwayat Dokumen yang Dikirim ({documents.length})</span>
         </h3>
 
         {previewError && (
-          <div
-            role="alert"
-            className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs text-rose-700 dark:border-rose-900/70 dark:bg-rose-950/50 dark:text-rose-300"
-          >
-            {previewError}
-          </div>
+          <ConsoleAlert tone="error">
+            <span className="text-xs">{previewError}</span>
+          </ConsoleAlert>
         )}
 
         {isLoadingDocs ? (
-          <p className="text-sm text-zinc-500 dark:text-zinc-400">
-            Memuat daftar dokumen...
-          </p>
+          <p className="text-xs text-[#18324B]/65">Memuat daftar dokumen...</p>
         ) : docsError ? (
-          <p className="text-sm text-rose-600 dark:text-rose-400">{docsError}</p>
+          <ConsoleAlert tone="error">
+            <span className="text-xs">{docsError}</span>
+          </ConsoleAlert>
         ) : documents.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-zinc-200 p-4 text-center text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+          <p className="rounded-[6px] border border-dashed border-[#18324B]/22 bg-[#F4F1E8]/60 p-4 text-center text-xs text-[#18324B]/68">
             Belum ada dokumen legalitas yang diunggah.
           </p>
         ) : (
-          <div className="space-y-2.5">
-            {documents.map((doc) => (
-              <div
-                key={doc.id}
-                className="flex flex-col gap-3 rounded-xl border border-zinc-200 p-4 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800"
-              >
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+          <div className="overflow-x-auto rounded-[6px] border border-[#18324B]/16 bg-[#FBF9F4]">
+            <table className="w-full min-w-[560px] border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-[#18324B]/14 bg-[#F4F1E8] text-[11px] font-semibold uppercase tracking-wider text-[#18324B]/70">
+                  <th className="px-3.5 py-2.5">Dokumen</th>
+                  <th className="px-3.5 py-2.5">Status</th>
+                  <th className="px-3.5 py-2.5">Riwayat Pemeriksaan</th>
+                  <th className="px-3.5 py-2.5 text-right">Berkas</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#18324B]/10">
+                {documents.map((doc) => (
+                  <tr
+                    key={doc.id}
+                    className="transition-colors hover:bg-[#F4F1E8]/55"
+                  >
+                    <td className="px-3.5 py-3 font-semibold text-[#18324B]">
                       {doc.document_type}
-                    </span>
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 font-mono text-[11px] font-medium ${
-                        DOC_STATUS_CLASS[doc.review_status] ??
-                        DOC_STATUS_CLASS.pending
-                      }`}
-                    >
-                      {doc.review_status}
-                    </span>
-                  </div>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Diunggah:{" "}
-                    {new Date(doc.uploaded_at).toLocaleString("id-ID")}
-                    {doc.reviewed_at
-                      ? ` • Diperiksa: ${new Date(doc.reviewed_at).toLocaleString("id-ID")}`
-                      : ""}
-                  </p>
-                  {doc.review_note && (
-                    <p className="text-xs text-zinc-700 dark:text-zinc-300">
-                      <span className="font-semibold">Catatan:</span>{" "}
-                      {doc.review_note}
-                    </p>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => void handleOpenFile(doc)}
-                  className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-800"
-                >
-                  Lihat Dokumen
-                </button>
-              </div>
-            ))}
+                    </td>
+                    <td className="px-3.5 py-3">
+                      <span
+                        className={`inline-flex items-center rounded-[4px] border px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                          DOC_STATUS_CLASS[doc.review_status] ??
+                          DOC_STATUS_CLASS.pending
+                        }`}
+                      >
+                        {doc.review_status}
+                      </span>
+                    </td>
+                    <td className="px-3.5 py-3 text-[#18324B]/75">
+                      <p>
+                        Diunggah: {new Date(doc.uploaded_at).toLocaleString("id-ID")}
+                        {doc.reviewed_at
+                          ? ` · Diperiksa: ${new Date(
+                              doc.reviewed_at
+                            ).toLocaleString("id-ID")}`
+                          : ""}
+                      </p>
+                      {doc.review_note && (
+                        <p className="mt-1 text-[#7C2D12]">
+                          <span className="font-semibold">Catatan:</span>{" "}
+                          {doc.review_note}
+                        </p>
+                      )}
+                    </td>
+                    <td className="px-3.5 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => void handleOpenFile(doc)}
+                        className={`${consoleSecondaryBtnClass} min-h-8 px-2.5 py-1 text-xs`}
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        <span>Lihat</span>
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </div>

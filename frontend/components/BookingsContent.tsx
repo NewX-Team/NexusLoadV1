@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { fetchCurrentUser, logoutUser } from "@/lib/api/auth";
+import { ClipboardCheck, Search, X } from "lucide-react";
+import { fetchCurrentUser } from "@/lib/api/auth";
 import {
   fetchCompanyShipments,
   type ShipmentRecord,
@@ -23,6 +24,18 @@ import {
 import { BookingStatusBadge } from "@/components/BookingStatusBadge";
 import { ShipmentStatusBadge } from "@/components/ShipmentStatusBadge";
 import { TripStatusBadge } from "@/components/TripStatusBadge";
+import {
+  ConsoleAlert,
+  ConsoleGateCard,
+  ConsoleMetricStrip,
+  ConsolePageHeader,
+  consoleAccentBtnClass,
+  consoleDangerBtnClass,
+  consolePanelClass,
+  consolePrimaryBtnClass,
+  consoleSecondaryBtnClass,
+  consoleSelectClass,
+} from "@/components/ConsolePrimitives";
 
 type BookingsTab = "search" | "incoming" | "outgoing";
 
@@ -88,8 +101,6 @@ export function BookingsContent() {
     type: "success" | "error";
     message: string;
   } | null>(null);
-
-  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const loadTripsForShipment = useCallback(
     async (shipmentId: string, signal?: AbortSignal) => {
@@ -182,8 +193,7 @@ export function BookingsContent() {
       if (meRes.data.user.account_type !== "company") {
         setGateState({
           status: "forbidden",
-          message:
-            "Halaman Booking System hanya tersedia untuk akun Company.",
+          message: "Halaman Booking System hanya tersedia untuk akun Company.",
         });
         return;
       }
@@ -196,7 +206,7 @@ export function BookingsContent() {
         return;
       }
 
-      loadWorkspace(initialShipmentIdParam, controller.signal);
+      void loadWorkspace(initialShipmentIdParam, controller.signal);
     });
 
     return () => {
@@ -270,83 +280,57 @@ export function BookingsContent() {
     await loadWorkspace(selectedShipmentId);
   }
 
-  async function handleLogout() {
-    setIsLoggingOut(true);
-    await logoutUser();
-    router.replace("/login");
-  }
-
   if (gateState.status === "loading") {
     return (
-      <main className="mx-auto max-w-6xl px-6 py-12">
-        <div className="rounded-2xl border border-zinc-200 bg-white p-8 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-          <div className="h-6 w-52 animate-pulse rounded bg-zinc-200 dark:bg-zinc-800" />
-          <div className="mt-4 h-4 w-72 animate-pulse rounded bg-zinc-100 dark:bg-zinc-800/70" />
-          <div className="mt-6 grid gap-4 sm:grid-cols-4">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div
-                key={i}
-                className="h-24 animate-pulse rounded-xl bg-zinc-100 dark:bg-zinc-800/60"
-              />
-            ))}
-          </div>
+      <div className="flex min-h-[50vh] items-center justify-center py-12">
+        <div className="flex items-center gap-3 rounded-[6px] border border-[#18324B]/18 bg-[#FBF9F4] px-5 py-3.5 text-sm font-medium text-[#18324B]">
+          <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#18324B] border-t-transparent" />
+          Memuat sistem booking...
         </div>
-      </main>
+      </div>
     );
   }
 
   if (gateState.status === "needs_onboarding") {
     return (
-      <main className="mx-auto max-w-2xl px-6 py-16">
-        <div className="rounded-2xl border border-amber-200 bg-white p-8 shadow-sm dark:border-amber-900/60 dark:bg-zinc-900">
-          <h1 className="text-xl font-semibold text-zinc-950 dark:text-zinc-50">
-            Profil Perusahaan Belum Lengkap
-          </h1>
-          <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
-            Lengkapi profil perusahaan Anda sebelum mencari trip atau mengelola
-            booking pengiriman.
-          </p>
-          <div className="mt-6 flex flex-wrap gap-3">
-            <Link
-              href="/onboarding/company"
-              className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
-            >
-              Lengkapi Profil Perusahaan
-            </Link>
-            <Link
-              href="/dashboard"
-              className="rounded-xl border border-zinc-300 px-4 py-2.5 text-sm font-semibold text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
-            >
-              Kembali ke Dashboard
-            </Link>
-          </div>
-        </div>
-      </main>
+      <div className="py-8">
+        <ConsoleGateCard
+          tone="warning"
+          title="Profil Perusahaan Belum Lengkap"
+          description="Lengkapi profil perusahaan Anda sebelum mencari trip atau mengelola booking pengiriman."
+          actions={
+            <>
+              <Link href="/onboarding/company" className={consoleAccentBtnClass}>
+                Lengkapi Profil Perusahaan
+              </Link>
+              <Link href="/dashboard" className={consoleSecondaryBtnClass}>
+                Kembali ke Dashboard
+              </Link>
+            </>
+          }
+        />
+      </div>
     );
   }
 
   if (gateState.status === "forbidden" || gateState.status === "error") {
     return (
-      <main className="mx-auto max-w-2xl px-6 py-16">
-        <div className="rounded-2xl border border-red-200 bg-white p-8 shadow-sm dark:border-red-900/60 dark:bg-zinc-900">
-          <h1 className="text-xl font-semibold text-zinc-950 dark:text-zinc-50">
-            {gateState.status === "forbidden"
+      <div className="py-8">
+        <ConsoleGateCard
+          tone="error"
+          title={
+            gateState.status === "forbidden"
               ? "Akses Ditolak"
-              : "Gagal Memuat Data Booking"}
-          </h1>
-          <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
-            {gateState.message}
-          </p>
-          <div className="mt-6">
-            <Link
-              href="/dashboard"
-              className="rounded-xl border border-zinc-300 px-4 py-2.5 text-sm font-semibold text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
-            >
+              : "Gagal Memuat Data Booking"
+          }
+          description={gateState.message}
+          actions={
+            <Link href="/dashboard" className={consolePrimaryBtnClass}>
               Kembali ke Dashboard
             </Link>
-          </div>
-        </div>
-      </main>
+          }
+        />
+      </div>
     );
   }
 
@@ -377,112 +361,67 @@ export function BookingsContent() {
   }
 
   return (
-    <main className="mx-auto max-w-6xl space-y-6 px-6 py-10">
-      {/* Header */}
-      <header className="flex flex-col gap-4 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-zinc-500 dark:text-zinc-400">
-            <Link
-              href="/dashboard"
-              className="hover:text-blue-600 dark:hover:text-blue-400"
-            >
-              Dashboard
-            </Link>
-            <span>/</span>
-            <span className="text-zinc-900 dark:text-zinc-100">
-              Booking System
-            </span>
-          </div>
-          <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-zinc-950 dark:text-zinc-50">
-            Booking Kapasitas — {bookingsData.company.name}
-          </h1>
-          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-            Cocokkan permintaan pengiriman dengan trip terjadwal penyedia armada,
-            atau tinjau permintaan booking yang masuk ke trip perusahaan Anda.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Link
-            href="/dashboard/shipments"
-            className="rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300"
-          >
+    <div className="space-y-6">
+      <ConsolePageHeader
+        eyebrow={bookingsData.company.name}
+        title="Booking Kapasitas & Pencocokan Trip"
+        description="Cocokkan permintaan pengiriman dengan trip terjadwal penyedia armada, atau tinjau permintaan booking yang masuk ke trip perusahaan Anda."
+        actions={
+          <Link href="/dashboard/shipments" className={consoleSecondaryBtnClass}>
             Permintaan Pengiriman
           </Link>
-          <Link
-            href="/dashboard"
-            className="rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
-          >
-            Dashboard
-          </Link>
-          <button
-            type="button"
-            onClick={handleLogout}
-            disabled={isLoggingOut}
-            className="rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
-          >
-            {isLoggingOut ? "Keluar..." : "Keluar"}
-          </button>
-        </div>
-      </header>
+        }
+      />
 
-      {/* Summary KPIs */}
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-2xl border border-amber-200 bg-white p-4 shadow-sm dark:border-amber-900/50 dark:bg-zinc-900">
-          <p className="text-xs font-medium text-amber-600 dark:text-amber-400">
-            Permintaan Masuk (Pending)
-          </p>
-          <p className="mt-1.5 text-2xl font-bold text-amber-700 dark:text-amber-300">
-            {bookingsData.summary.incoming_pending}
-          </p>
-        </div>
-        <div className="rounded-2xl border border-blue-200 bg-white p-4 shadow-sm dark:border-blue-900/50 dark:bg-zinc-900">
-          <p className="text-xs font-medium text-blue-600 dark:text-blue-400">
-            Booking Keluar (Pending)
-          </p>
-          <p className="mt-1.5 text-2xl font-bold text-blue-700 dark:text-blue-300">
-            {bookingsData.summary.outgoing_pending}
-          </p>
-        </div>
-        <div className="rounded-2xl border border-indigo-200 bg-white p-4 shadow-sm dark:border-indigo-900/50 dark:bg-zinc-900">
-          <p className="text-xs font-medium text-indigo-600 dark:text-indigo-400">
-            Confirmed & In Progress
-          </p>
-          <p className="mt-1.5 text-2xl font-bold text-indigo-700 dark:text-indigo-300">
-            {bookingsData.summary.confirmed + bookingsData.summary.in_progress}
-          </p>
-        </div>
-        <div className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm dark:border-emerald-900/50 dark:bg-zinc-900">
-          <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
-            Completed
-          </p>
-          <p className="mt-1.5 text-2xl font-bold text-emerald-700 dark:text-emerald-300">
-            {bookingsData.summary.completed}
-          </p>
-        </div>
-      </section>
+      <ConsoleMetricStrip
+        items={[
+          {
+            label: "Permintaan Masuk (Pending)",
+            value: bookingsData.summary.incoming_pending,
+            accent:
+              bookingsData.summary.incoming_pending > 0
+                ? "terracotta"
+                : "default",
+          },
+          {
+            label: "Booking Keluar (Pending)",
+            value: bookingsData.summary.outgoing_pending,
+            accent: "navy",
+          },
+          {
+            label: "Confirmed & In Progress",
+            value:
+              bookingsData.summary.confirmed + bookingsData.summary.in_progress,
+            accent: "navy",
+          },
+          {
+            label: "Completed",
+            value: bookingsData.summary.completed,
+            accent: "navy",
+          },
+        ]}
+      />
 
       {actionFeedback && (
-        <div
-          className={`rounded-2xl border px-4 py-3 text-sm ${
-            actionFeedback.type === "success"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
-              : "border-red-200 bg-red-50 text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
-          }`}
+        <ConsoleAlert
+          tone={actionFeedback.type === "success" ? "success" : "error"}
         >
           {actionFeedback.message}
-        </div>
+        </ConsoleAlert>
       )}
 
-      {/* Navigation Tabs */}
-      <nav className="flex flex-wrap gap-2 border-b border-zinc-200 pb-3 dark:border-zinc-800">
+      {/* Underline Navigation Tabs */}
+      <nav
+        aria-label="Tab manajemen booking"
+        className="flex flex-wrap gap-1 border-b border-[#18324B]/18"
+      >
         <button
           type="button"
           onClick={() => setActiveTab("search")}
-          className={`rounded-xl px-4 py-2 text-sm font-semibold transition ${
+          className={`min-h-11 cursor-pointer border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors sm:min-h-0 ${
             activeTab === "search"
-              ? "bg-blue-600 text-white"
-              : "bg-white text-zinc-700 ring-1 ring-zinc-200 hover:bg-zinc-50 dark:bg-zinc-900 dark:text-zinc-200 dark:ring-zinc-800"
+              ? "border-[#C8754D] text-[#18324B]"
+              : "border-transparent text-[#18324B]/62 hover:border-[#18324B]/25 hover:text-[#18324B]"
           }`}
         >
           Cari Trip ({openShipments.length})
@@ -490,10 +429,10 @@ export function BookingsContent() {
         <button
           type="button"
           onClick={() => setActiveTab("incoming")}
-          className={`rounded-xl px-4 py-2 text-sm font-semibold transition ${
+          className={`min-h-11 cursor-pointer border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors sm:min-h-0 ${
             activeTab === "incoming"
-              ? "bg-blue-600 text-white"
-              : "bg-white text-zinc-700 ring-1 ring-zinc-200 hover:bg-zinc-50 dark:bg-zinc-900 dark:text-zinc-200 dark:ring-zinc-800"
+              ? "border-[#C8754D] text-[#18324B]"
+              : "border-transparent text-[#18324B]/62 hover:border-[#18324B]/25 hover:text-[#18324B]"
           }`}
         >
           Permintaan Masuk ({bookingsData.summary.incoming_pending} pending)
@@ -501,10 +440,10 @@ export function BookingsContent() {
         <button
           type="button"
           onClick={() => setActiveTab("outgoing")}
-          className={`rounded-xl px-4 py-2 text-sm font-semibold transition ${
+          className={`min-h-11 cursor-pointer border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors sm:min-h-0 ${
             activeTab === "outgoing"
-              ? "bg-blue-600 text-white"
-              : "bg-white text-zinc-700 ring-1 ring-zinc-200 hover:bg-zinc-50 dark:bg-zinc-900 dark:text-zinc-200 dark:ring-zinc-800"
+              ? "border-[#C8754D] text-[#18324B]"
+              : "border-transparent text-[#18324B]/62 hover:border-[#18324B]/25 hover:text-[#18324B]"
           }`}
         >
           Booking Saya ({bookingsData.summary.outgoing_total})
@@ -515,18 +454,25 @@ export function BookingsContent() {
       {activeTab === "search" && (
         <section className="space-y-5">
           {openShipments.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-zinc-300 bg-white p-10 text-center dark:border-zinc-700 dark:bg-zinc-900">
-              <p className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+            <div
+              className={`${consolePanelClass} flex flex-col items-center justify-center border-dashed p-10 text-center`}
+            >
+              <Search
+                className="h-7 w-7 text-[#18324B]/45"
+                strokeWidth={1.6}
+                aria-hidden="true"
+              />
+              <p className="mt-3 text-base font-semibold text-[#18324B]">
                 Belum ada permintaan pengiriman berstatus Open.
               </p>
-              <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+              <p className="mt-1 max-w-md text-xs text-[#18324B]/68">
                 Buat permintaan pengiriman terlebih dahulu agar sistem dapat
                 mencari trip penyedia armada yang sesuai.
               </p>
               <div className="mt-5">
                 <Link
                   href="/dashboard/shipments"
-                  className="inline-flex rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-700"
+                  className={consoleAccentBtnClass}
                 >
                   Buat Permintaan Pengiriman
                 </Link>
@@ -534,15 +480,18 @@ export function BookingsContent() {
             </div>
           ) : (
             <>
-              {/* Selector Shipment */}
-              <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-                <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+              <div className={`${consolePanelClass} p-5`}>
+                <label
+                  htmlFor="booking-shipment-selector"
+                  className="block text-xs font-semibold uppercase tracking-[0.06em] text-[#18324B]/72"
+                >
                   Pilih Shipment Open untuk Dicocokkan
                 </label>
                 <select
+                  id="booking-shipment-selector"
                   value={selectedShipmentId}
-                  onChange={(e) => handleSelectShipment(e.target.value)}
-                  className="mt-2 w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2.5 text-sm text-zinc-900 outline-none focus:border-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+                  onChange={(e) => void handleSelectShipment(e.target.value)}
+                  className={`${consoleSelectClass} mt-2 w-full`}
                 >
                   {openShipments.map((s) => (
                     <option key={s.id} value={s.id}>
@@ -554,43 +503,56 @@ export function BookingsContent() {
                 </select>
 
                 {selectedShipment && (
-                  <div className="mt-3 grid gap-2 rounded-xl border border-zinc-200/80 bg-zinc-50 p-3.5 text-xs text-zinc-700 sm:grid-cols-3 dark:border-zinc-800 dark:bg-zinc-950/50 dark:text-zinc-300">
+                  <dl className="mt-3 grid gap-3 rounded-[6px] border border-[#18324B]/14 bg-[#ECE7DA]/55 p-3.5 text-xs sm:grid-cols-3">
                     <div>
-                      <span className="text-zinc-500">Pickup:</span>{" "}
-                      {formatBookingDateTime(
-                        selectedShipment.pickup_scheduled_at
-                      )}
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#18324B]/60">
+                        Jadwal Pickup
+                      </dt>
+                      <dd className="mt-0.5 font-mono font-medium text-[#18324B]">
+                        {formatBookingDateTime(
+                          selectedShipment.pickup_scheduled_at
+                        )}
+                      </dd>
                     </div>
                     <div>
-                      <span className="text-zinc-500">Deadline:</span>{" "}
-                      {formatBookingDateTime(
-                        selectedShipment.delivery_deadline_at
-                      )}
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#18324B]/60">
+                        Deadline
+                      </dt>
+                      <dd className="mt-0.5 font-mono font-medium text-[#18324B]">
+                        {formatBookingDateTime(
+                          selectedShipment.delivery_deadline_at
+                        )}
+                      </dd>
                     </div>
                     <div>
-                      <span className="text-zinc-500">Armada dibutuhkan:</span>{" "}
-                      {selectedShipment.required_vehicle_type || "Fleksibel"}
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#18324B]/60">
+                        Armada Dibutuhkan
+                      </dt>
+                      <dd className="mt-0.5 font-semibold text-[#18324B]">
+                        {selectedShipment.required_vehicle_type || "Fleksibel"}
+                      </dd>
                     </div>
-                  </div>
+                  </dl>
                 )}
               </div>
 
-              {/* Available Trips Result */}
               {tripsLoading ? (
-                <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-center text-sm text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+                <div
+                  className={`${consolePanelClass} p-8 text-center text-sm text-[#18324B]/70`}
+                >
                   Mencari trip yang memenuhi kriteria rute, jadwal, dan sisa
                   kapasitas...
                 </div>
               ) : tripsError ? (
-                <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300">
-                  {tripsError}
-                </div>
+                <ConsoleAlert tone="error">{tripsError}</ConsoleAlert>
               ) : availableTrips.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-zinc-300 bg-white p-10 text-center dark:border-zinc-700 dark:bg-zinc-900">
-                  <p className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                <div
+                  className={`${consolePanelClass} border-dashed p-10 text-center`}
+                >
+                  <p className="text-base font-semibold text-[#18324B]">
                     Belum ada trip tersedia yang memenuhi kriteria shipment ini.
                   </p>
-                  <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                  <p className="mt-1 text-xs leading-relaxed text-[#18324B]/68">
                     Kriteria kecocokan: perusahaan penyedia terverifikasi, status
                     trip scheduled, rute asal & tujuan cocok, jadwal berada di
                     dalam jendela pickup-deadline, tipe kendaraan sesuai, dan
@@ -598,87 +560,90 @@ export function BookingsContent() {
                   </p>
                 </div>
               ) : (
-                <div className="grid gap-4">
-                  {availableTrips.map((trip) => (
-                    <article
-                      key={trip.id}
-                      className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
-                    >
-                      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                        <div className="space-y-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800">
-                              {trip.provider_company.name} (Verified)
-                            </span>
-                            <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-                              {trip.vehicle.vehicle_type} ·{" "}
-                              {trip.vehicle.plate_number}
-                            </span>
+                <div className={`${consolePanelClass} overflow-hidden`}>
+                  <div className="divide-y divide-[#18324B]/12">
+                    {availableTrips.map((trip) => (
+                      <article
+                        key={trip.id}
+                        className="p-5 transition-colors hover:bg-[#ECE7DA]/35"
+                      >
+                        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                          <div className="space-y-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="inline-flex rounded-[4px] border border-[#18324B]/35 bg-[#18324B] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#F4F1E8]">
+                                {trip.provider_company.name} · Verified
+                              </span>
+                              <span className="inline-flex rounded-[4px] border border-[#18324B]/18 bg-[#ECE7DA]/75 px-2 py-0.5 font-mono text-[11px] font-medium text-[#18324B]">
+                                {trip.vehicle.vehicle_type} ·{" "}
+                                {trip.vehicle.plate_number}
+                              </span>
+                            </div>
+
+                            <h2 className="text-lg font-semibold text-[#18324B]">
+                              {trip.origin_location} →{" "}
+                              {trip.destination_location}
+                            </h2>
+
+                            <div className="grid gap-2 text-xs text-[#18324B]/74 sm:grid-cols-3">
+                              <div>
+                                <span className="font-medium text-[#18324B]/58">
+                                  Berangkat:
+                                </span>{" "}
+                                <span className="font-mono font-medium text-[#18324B]">
+                                  {formatBookingDateTime(
+                                    trip.planned_departure_at
+                                  )}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="font-medium text-[#18324B]/58">
+                                  Estimasi Tiba:
+                                </span>{" "}
+                                <span className="font-mono font-medium text-[#18324B]">
+                                  {formatBookingDateTime(trip.planned_arrival_at)}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="font-medium text-[#18324B]/58">
+                                  Sisa Kapasitas:
+                                </span>{" "}
+                                <span className="font-mono font-semibold text-[#9A4B28]">
+                                  {trip.remaining_weight_kg.toLocaleString(
+                                    "id-ID"
+                                  )}{" "}
+                                  kg · {trip.remaining_volume_m3} m³
+                                </span>
+                              </div>
+                            </div>
                           </div>
 
-                          <h2 className="text-lg font-semibold text-zinc-950 dark:text-zinc-50">
-                            {trip.origin_location} → {trip.destination_location}
-                          </h2>
-
-                          <div className="grid gap-2 text-xs text-zinc-600 sm:grid-cols-3 dark:text-zinc-400">
-                            <div>
-                              <span className="font-medium text-zinc-500">
-                                Berangkat:
-                              </span>{" "}
-                              <span className="font-medium text-zinc-900 dark:text-zinc-100">
-                                {formatBookingDateTime(
-                                  trip.planned_departure_at
-                                )}
+                          <div className="shrink-0">
+                            {trip.already_requested_pending ? (
+                              <span className="inline-flex rounded-[4px] border border-[#C8754D]/45 bg-[#C8754D]/12 px-3 py-1.5 text-xs font-semibold text-[#8C3F19]">
+                                Sudah Diajukan (Pending)
                               </span>
-                            </div>
-                            <div>
-                              <span className="font-medium text-zinc-500">
-                                Estimasi Tiba:
-                              </span>{" "}
-                              <span className="font-medium text-zinc-900 dark:text-zinc-100">
-                                {formatBookingDateTime(trip.planned_arrival_at)}
-                              </span>
-                            </div>
-                            <div>
-                              <span className="font-medium text-zinc-500">
-                                Sisa Kapasitas:
-                              </span>{" "}
-                              <span className="font-semibold text-blue-700 dark:text-blue-300">
-                                {trip.remaining_weight_kg.toLocaleString(
-                                  "id-ID"
-                                )}{" "}
-                                kg · {trip.remaining_volume_m3} m³
-                              </span>
-                            </div>
+                            ) : (
+                              selectedShipment && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setConfirmDialog({
+                                      kind: "create",
+                                      shipment: selectedShipment,
+                                      trip,
+                                    })
+                                  }
+                                  className={consoleAccentBtnClass}
+                                >
+                                  Ajukan Booking
+                                </button>
+                              )
+                            )}
                           </div>
                         </div>
-
-                        <div className="shrink-0">
-                          {trip.already_requested_pending ? (
-                            <span className="inline-flex rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
-                              Sudah Diajukan (Pending)
-                            </span>
-                          ) : (
-                            selectedShipment && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setConfirmDialog({
-                                    kind: "create",
-                                    shipment: selectedShipment,
-                                    trip,
-                                  })
-                                }
-                                className="rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-blue-700"
-                              >
-                                Ajukan Booking
-                              </button>
-                            )
-                          )}
-                        </div>
-                      </div>
-                    </article>
-                  ))}
+                      </article>
+                    ))}
+                  </div>
                 </div>
               )}
             </>
@@ -689,8 +654,10 @@ export function BookingsContent() {
       {/* TAB B: Permintaan Masuk (Provider) */}
       {activeTab === "incoming" && (
         <section className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
-            <p className="text-xs text-zinc-600 dark:text-zinc-400">
+          <div
+            className={`${consolePanelClass} flex flex-wrap items-center justify-between gap-3 p-4`}
+          >
+            <p className="text-xs text-[#18324B]/72">
               Permintaan booking yang masuk ke trip milik perusahaan Anda
               (diurutkan dengan status <strong>pending</strong> terlebih dahulu).
             </p>
@@ -698,7 +665,7 @@ export function BookingsContent() {
               value={incomingStatusFilter}
               onChange={(e) => setIncomingStatusFilter(e.target.value)}
               aria-label="Filter status permintaan masuk"
-              className="rounded-xl border border-zinc-300 bg-white px-3 py-1.5 text-xs text-zinc-900 outline-none focus:border-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+              className={`${consoleSelectClass} text-xs`}
             >
               <option value="">Semua Status</option>
               <option value="pending">Pending</option>
@@ -711,22 +678,31 @@ export function BookingsContent() {
           </div>
 
           {incomingBookings.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-zinc-300 bg-white p-10 text-center text-sm text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400">
-              Belum ada permintaan booking masuk sesuai filter ini.
+            <div
+              className={`${consolePanelClass} flex flex-col items-center border-dashed p-10 text-center text-sm text-[#18324B]/68`}
+            >
+              <ClipboardCheck
+                className="h-7 w-7 text-[#18324B]/42"
+                strokeWidth={1.6}
+                aria-hidden="true"
+              />
+              <p className="mt-2 font-medium">
+                Belum ada permintaan booking masuk sesuai filter ini.
+              </p>
             </div>
           ) : (
-            <div className="grid gap-4">
+            <div className={`${consolePanelClass} divide-y divide-[#18324B]/12`}>
               {incomingBookings.map((booking) => (
                 <article
                   key={booking.id}
-                  className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
+                  className="p-5 transition-colors hover:bg-[#ECE7DA]/35"
                 >
                   <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <BookingStatusBadge status={booking.status} />
                         {booking.requester_company && (
-                          <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-semibold text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
+                          <span className="inline-flex rounded-[4px] border border-[#18324B]/18 bg-[#ECE7DA]/75 px-2 py-0.5 text-xs font-semibold text-[#18324B]">
                             Requester: {booking.requester_company.name}
                           </span>
                         )}
@@ -735,17 +711,17 @@ export function BookingsContent() {
                         )}
                       </div>
 
-                      <h2 className="text-lg font-semibold text-zinc-950 dark:text-zinc-50">
+                      <h2 className="text-lg font-semibold text-[#18324B]">
                         {booking.shipment?.origin_location} →{" "}
                         {booking.shipment?.destination_location}
                       </h2>
 
-                      <div className="grid gap-2 text-xs text-zinc-600 sm:grid-cols-3 dark:text-zinc-400">
+                      <div className="grid gap-2 text-xs text-[#18324B]/74 sm:grid-cols-3">
                         <div>
-                          <span className="font-medium text-zinc-500">
+                          <span className="font-medium text-[#18324B]/58">
                             Kapasitas Diminta:
                           </span>{" "}
-                          <span className="font-semibold text-zinc-900 dark:text-zinc-100">
+                          <span className="font-mono font-semibold text-[#18324B]">
                             {booking.allocated_weight_kg.toLocaleString(
                               "id-ID"
                             )}{" "}
@@ -753,18 +729,18 @@ export function BookingsContent() {
                           </span>
                         </div>
                         <div>
-                          <span className="font-medium text-zinc-500">
+                          <span className="font-medium text-[#18324B]/58">
                             Muatan:
                           </span>{" "}
-                          <span className="font-medium text-zinc-900 dark:text-zinc-100">
+                          <span className="font-medium text-[#18324B]">
                             {booking.shipment?.cargo_type}
                           </span>
                         </div>
                         <div>
-                          <span className="font-medium text-zinc-500">
+                          <span className="font-medium text-[#18324B]/58">
                             Trip Armada:
                           </span>{" "}
-                          <span className="font-medium text-zinc-900 dark:text-zinc-100">
+                          <span className="font-mono font-medium text-[#18324B]">
                             {booking.trip?.plate_number} (
                             {booking.trip?.vehicle_type})
                           </span>
@@ -780,7 +756,7 @@ export function BookingsContent() {
                             onClick={() =>
                               setConfirmDialog({ kind: "accept", booking })
                             }
-                            className="rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700"
+                            className={consolePrimaryBtnClass}
                           >
                             Terima
                           </button>
@@ -789,7 +765,7 @@ export function BookingsContent() {
                             onClick={() =>
                               setConfirmDialog({ kind: "reject", booking })
                             }
-                            className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-100 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
+                            className={consoleDangerBtnClass}
                           >
                             Tolak
                           </button>
@@ -802,7 +778,7 @@ export function BookingsContent() {
                             onClick={() =>
                               setConfirmDialog({ kind: "cancel", booking })
                             }
-                            className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
+                            className={consoleDangerBtnClass}
                           >
                             Batalkan
                           </button>
@@ -810,7 +786,7 @@ export function BookingsContent() {
                       <button
                         type="button"
                         onClick={() => setDetailBooking(booking)}
-                        className="rounded-xl border border-zinc-300 px-3.5 py-2 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                        className={consoleSecondaryBtnClass}
                       >
                         Detail
                       </button>
@@ -826,8 +802,10 @@ export function BookingsContent() {
       {/* TAB C: Booking Saya (Requester) */}
       {activeTab === "outgoing" && (
         <section className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
-            <p className="text-xs text-zinc-600 dark:text-zinc-400">
+          <div
+            className={`${consolePanelClass} flex flex-wrap items-center justify-between gap-3 p-4`}
+          >
+            <p className="text-xs text-[#18324B]/72">
               Seluruh booking yang diajukan oleh perusahaan Anda beserta riwayat
               statusnya.
             </p>
@@ -835,7 +813,7 @@ export function BookingsContent() {
               value={outgoingStatusFilter}
               onChange={(e) => setOutgoingStatusFilter(e.target.value)}
               aria-label="Filter status booking saya"
-              className="rounded-xl border border-zinc-300 bg-white px-3 py-1.5 text-xs text-zinc-900 outline-none focus:border-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+              className={`${consoleSelectClass} text-xs`}
             >
               <option value="">Semua Status</option>
               <option value="pending">Pending</option>
@@ -848,22 +826,31 @@ export function BookingsContent() {
           </div>
 
           {outgoingBookings.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-zinc-300 bg-white p-10 text-center text-sm text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400">
-              Belum ada booking yang diajukan perusahaan Anda.
+            <div
+              className={`${consolePanelClass} flex flex-col items-center border-dashed p-10 text-center text-sm text-[#18324B]/68`}
+            >
+              <ClipboardCheck
+                className="h-7 w-7 text-[#18324B]/42"
+                strokeWidth={1.6}
+                aria-hidden="true"
+              />
+              <p className="mt-2 font-medium">
+                Belum ada booking yang diajukan perusahaan Anda.
+              </p>
             </div>
           ) : (
-            <div className="grid gap-4">
+            <div className={`${consolePanelClass} divide-y divide-[#18324B]/12`}>
               {outgoingBookings.map((booking) => (
                 <article
                   key={booking.id}
-                  className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
+                  className="p-5 transition-colors hover:bg-[#ECE7DA]/35"
                 >
                   <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <BookingStatusBadge status={booking.status} />
                         {booking.provider_company && (
-                          <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-semibold text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
+                          <span className="inline-flex rounded-[4px] border border-[#18324B]/18 bg-[#ECE7DA]/75 px-2 py-0.5 text-xs font-semibold text-[#18324B]">
                             Provider: {booking.provider_company.name}
                           </span>
                         )}
@@ -872,17 +859,17 @@ export function BookingsContent() {
                         )}
                       </div>
 
-                      <h2 className="text-lg font-semibold text-zinc-950 dark:text-zinc-50">
+                      <h2 className="text-lg font-semibold text-[#18324B]">
                         {booking.trip?.origin_location} →{" "}
                         {booking.trip?.destination_location}
                       </h2>
 
-                      <div className="grid gap-2 text-xs text-zinc-600 sm:grid-cols-3 dark:text-zinc-400">
+                      <div className="grid gap-2 text-xs text-[#18324B]/74 sm:grid-cols-3">
                         <div>
-                          <span className="font-medium text-zinc-500">
+                          <span className="font-medium text-[#18324B]/58">
                             Alokasi Muatan:
                           </span>{" "}
-                          <span className="font-semibold text-zinc-900 dark:text-zinc-100">
+                          <span className="font-mono font-semibold text-[#18324B]">
                             {booking.allocated_weight_kg.toLocaleString(
                               "id-ID"
                             )}{" "}
@@ -890,20 +877,20 @@ export function BookingsContent() {
                           </span>
                         </div>
                         <div>
-                          <span className="font-medium text-zinc-500">
+                          <span className="font-medium text-[#18324B]/58">
                             Berangkat Trip:
                           </span>{" "}
-                          <span className="font-medium text-zinc-900 dark:text-zinc-100">
+                          <span className="font-mono font-medium text-[#18324B]">
                             {formatBookingDateTime(
                               booking.trip?.planned_departure_at
                             )}
                           </span>
                         </div>
                         <div>
-                          <span className="font-medium text-zinc-500">
+                          <span className="font-medium text-[#18324B]/58">
                             Diajukan Pada:
                           </span>{" "}
-                          <span className="font-medium text-zinc-900 dark:text-zinc-100">
+                          <span className="font-mono font-medium text-[#18324B]">
                             {formatBookingDateTime(booking.created_at)}
                           </span>
                         </div>
@@ -917,7 +904,7 @@ export function BookingsContent() {
                           onClick={() =>
                             setConfirmDialog({ kind: "cancel", booking })
                           }
-                          className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-100 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
+                          className={consoleDangerBtnClass}
                         >
                           Batalkan
                         </button>
@@ -925,7 +912,7 @@ export function BookingsContent() {
                       <button
                         type="button"
                         onClick={() => setDetailBooking(booking)}
-                        className="rounded-xl border border-zinc-300 px-3.5 py-2 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                        className={consoleSecondaryBtnClass}
                       >
                         Detail
                       </button>
@@ -940,9 +927,13 @@ export function BookingsContent() {
 
       {/* Confirmation Dialog */}
       {confirmDialog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl dark:border-zinc-800 dark:bg-zinc-900">
-            <h2 className="text-lg font-bold text-zinc-950 dark:text-zinc-50">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2133]/70 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-lg rounded-[6px] border border-[#18324B]/25 bg-[#FBF9F4] p-6">
+            <h2 className="text-lg font-bold text-[#18324B]">
               {confirmDialog.kind === "create"
                 ? "Konfirmasi Permintaan Booking"
                 : confirmDialog.kind === "accept"
@@ -953,16 +944,14 @@ export function BookingsContent() {
             </h2>
 
             {confirmDialog.kind === "create" ? (
-              <div className="mt-3 space-y-3 text-xs text-zinc-600 dark:text-zinc-400">
+              <div className="mt-3 space-y-3 text-xs text-[#18324B]/78">
                 <p>
                   Anda akan mengajukan permintaan booking penuh dengan detail
                   berikut:
                 </p>
-                <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3.5 space-y-1.5 dark:border-zinc-800 dark:bg-zinc-800/40">
+                <div className="space-y-1.5 rounded-[6px] border border-[#18324B]/16 bg-[#ECE7DA]/55 p-3.5">
                   <p>
-                    <strong className="text-zinc-900 dark:text-zinc-100">
-                      Shipment:
-                    </strong>{" "}
+                    <strong className="text-[#18324B]">Shipment:</strong>{" "}
                     {confirmDialog.shipment.origin_location} →{" "}
                     {confirmDialog.shipment.destination_location} (
                     {confirmDialog.shipment.cargo_type},{" "}
@@ -970,17 +959,13 @@ export function BookingsContent() {
                     kg · {confirmDialog.shipment.volume_m3} m³)
                   </p>
                   <p>
-                    <strong className="text-zinc-900 dark:text-zinc-100">
-                      Trip Provider:
-                    </strong>{" "}
+                    <strong className="text-[#18324B]">Trip Provider:</strong>{" "}
                     {confirmDialog.trip.provider_company.name} —{" "}
                     {confirmDialog.trip.vehicle.vehicle_type} (
                     {confirmDialog.trip.vehicle.plate_number})
                   </p>
                   <p>
-                    <strong className="text-zinc-900 dark:text-zinc-100">
-                      Jadwal Trip:
-                    </strong>{" "}
+                    <strong className="text-[#18324B]">Jadwal Trip:</strong>{" "}
                     {formatBookingDateTime(
                       confirmDialog.trip.planned_departure_at
                     )}{" "}
@@ -992,7 +977,7 @@ export function BookingsContent() {
                 </div>
               </div>
             ) : (
-              <div className="mt-3 space-y-2 text-xs text-zinc-600 dark:text-zinc-400">
+              <div className="mt-3 space-y-2 text-xs text-[#18324B]/78">
                 <p>
                   {confirmDialog.kind === "accept"
                     ? "Menerima booking akan mengonfirmasi alokasi kapasitas trip, mengubah status shipment menjadi matched, dan otomatis membatalkan permintaan pending lain pada shipment yang sama."
@@ -1002,7 +987,7 @@ export function BookingsContent() {
                     ? "Membatalkan booking confirmed sebelum trip dimulai akan mengembalikan kapasitas trip dan mengubah status shipment kembali ke open."
                     : "Membatalkan permintaan booking pending ini tidak dapat diurungkan."}
                 </p>
-                <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-800 dark:bg-zinc-800/40">
+                <div className="rounded-[6px] border border-[#18324B]/16 bg-[#ECE7DA]/55 p-3 font-mono text-[#18324B]">
                   Rute: {confirmDialog.booking.shipment?.origin_location} →{" "}
                   {confirmDialog.booking.shipment?.destination_location} (
                   {confirmDialog.booking.allocated_weight_kg.toLocaleString(
@@ -1013,27 +998,27 @@ export function BookingsContent() {
               </div>
             )}
 
-            <div className="mt-5 flex justify-end gap-2.5">
+            <div className="mt-5 flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
               <button
                 type="button"
                 disabled={actionSubmitting}
                 onClick={() => setConfirmDialog(null)}
-                className="rounded-xl border border-zinc-300 px-4 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-60 dark:border-zinc-700 dark:text-zinc-300"
+                className={consoleSecondaryBtnClass}
               >
                 Batal
               </button>
               <button
                 type="button"
                 disabled={actionSubmitting}
-                onClick={handleConfirmAction}
-                className={`rounded-xl px-4 py-2 text-xs font-semibold text-white disabled:opacity-60 ${
+                onClick={() => void handleConfirmAction()}
+                className={
                   confirmDialog.kind === "reject" ||
                   confirmDialog.kind === "cancel"
-                    ? "bg-red-600 hover:bg-red-700"
+                    ? consoleDangerBtnClass
                     : confirmDialog.kind === "accept"
-                    ? "bg-emerald-600 hover:bg-emerald-700"
-                    : "bg-blue-600 hover:bg-blue-700"
-                }`}
+                    ? consolePrimaryBtnClass
+                    : consoleAccentBtnClass
+                }
               >
                 {actionSubmitting
                   ? "Memproses..."
@@ -1052,17 +1037,21 @@ export function BookingsContent() {
 
       {/* Detail Modal */}
       {detailBooking && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl dark:border-zinc-800 dark:bg-zinc-900">
-            <div className="flex items-start justify-between gap-4 border-b border-zinc-200 pb-4 dark:border-zinc-800">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2133]/70 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[6px] border border-[#18324B]/25 bg-[#FBF9F4] p-6">
+            <div className="flex items-start justify-between gap-4 border-b border-[#18324B]/14 pb-4">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <BookingStatusBadge status={detailBooking.status} />
-                  <span className="font-mono text-xs text-zinc-500">
+                  <span className="font-mono text-xs text-[#18324B]/60">
                     #{detailBooking.id.slice(0, 8)}
                   </span>
                 </div>
-                <h2 className="mt-1.5 text-xl font-bold text-zinc-950 dark:text-zinc-50">
+                <h2 className="mt-1.5 text-xl font-bold text-[#18324B]">
                   {detailBooking.trip?.origin_location} →{" "}
                   {detailBooking.trip?.destination_location}
                 </h2>
@@ -1070,30 +1059,32 @@ export function BookingsContent() {
               <button
                 type="button"
                 onClick={() => setDetailBooking(null)}
-                className="rounded-lg px-2.5 py-1 text-sm text-zinc-500 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+                className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-[6px] border border-[#18324B]/18 text-[#18324B]/70 transition-colors hover:bg-[#ECE7DA] hover:text-[#18324B] sm:min-h-8 sm:min-w-8"
+                aria-label="Tutup modal"
               >
-                ✕
+                <X className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
               </button>
             </div>
 
             <div className="mt-4 grid gap-4 text-xs sm:grid-cols-2">
-              <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 space-y-1.5 dark:border-zinc-800 dark:bg-zinc-800/40">
-                <p className="font-semibold text-zinc-900 dark:text-zinc-100">
+              <div className="space-y-1.5 rounded-[6px] border border-[#18324B]/16 bg-[#ECE7DA]/45 p-4 text-[#18324B]/82">
+                <p className="font-semibold uppercase tracking-[0.05em] text-[#18324B]">
                   Informasi Shipment
                 </p>
                 <p>Requester: {detailBooking.requester_company?.name}</p>
                 <p>Jenis Barang: {detailBooking.shipment?.cargo_type}</p>
-                <p>
-                  Alokasi: {detailBooking.allocated_weight_kg.toLocaleString("id-ID")} kg ·{" "}
+                <p className="font-mono">
+                  Alokasi:{" "}
+                  {detailBooking.allocated_weight_kg.toLocaleString("id-ID")} kg ·{" "}
                   {detailBooking.allocated_volume_m3} m³
                 </p>
-                <p>
+                <p className="font-mono">
                   Pickup:{" "}
                   {formatBookingDateTime(
                     detailBooking.shipment?.pickup_scheduled_at
                   )}
                 </p>
-                <p>
+                <p className="font-mono">
                   Deadline:{" "}
                   {formatBookingDateTime(
                     detailBooking.shipment?.delivery_deadline_at
@@ -1104,28 +1095,28 @@ export function BookingsContent() {
                 )}
               </div>
 
-              <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 space-y-1.5 dark:border-zinc-800 dark:bg-zinc-800/40">
-                <p className="font-semibold text-zinc-900 dark:text-zinc-100">
+              <div className="space-y-1.5 rounded-[6px] border border-[#18324B]/16 bg-[#ECE7DA]/45 p-4 text-[#18324B]/82">
+                <p className="font-semibold uppercase tracking-[0.05em] text-[#18324B]">
                   Informasi Trip & Provider
                 </p>
                 <p>Provider: {detailBooking.provider_company?.name}</p>
-                <p>
+                <p className="font-mono">
                   Armada: {detailBooking.trip?.plate_number} (
                   {detailBooking.trip?.vehicle_type})
                 </p>
                 <p>Status Trip: {detailBooking.trip?.status}</p>
-                <p>
+                <p className="font-mono">
                   Rencana Berangkat:{" "}
                   {formatBookingDateTime(
                     detailBooking.trip?.planned_departure_at
                   )}
                 </p>
-                <p>
+                <p className="font-mono">
                   Rencana Tiba:{" "}
                   {formatBookingDateTime(detailBooking.trip?.planned_arrival_at)}
                 </p>
                 {detailBooking.agreed_at && (
-                  <p>
+                  <p className="font-mono">
                     Dikonfirmasi Pada:{" "}
                     {formatBookingDateTime(detailBooking.agreed_at)}
                   </p>
@@ -1133,11 +1124,11 @@ export function BookingsContent() {
               </div>
             </div>
 
-            <div className="mt-5 flex justify-end gap-2">
+            <div className="mt-5 flex justify-end gap-2 border-t border-[#18324B]/14 pt-4">
               <button
                 type="button"
                 onClick={() => setDetailBooking(null)}
-                className="rounded-xl bg-zinc-900 px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900"
+                className={consolePrimaryBtnClass}
               >
                 Tutup
               </button>
@@ -1145,6 +1136,6 @@ export function BookingsContent() {
           </div>
         </div>
       )}
-    </main>
+    </div>
   );
 }

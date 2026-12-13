@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { X } from "lucide-react";
 import type { VehicleRecord } from "@/lib/api/vehicles";
 import type { DriverRecord } from "@/lib/api/drivers";
 import {
@@ -9,6 +10,13 @@ import {
   type TripRecord,
 } from "@/lib/api/trips";
 import { InspectionStatusBadge } from "@/components/VehicleStatusBadges";
+import {
+  ConsoleAlert,
+  consoleAccentBtnClass,
+  consoleInputClass,
+  consoleSecondaryBtnClass,
+  consoleSelectClass,
+} from "@/components/ConsolePrimitives";
 
 interface TripFormModalProps {
   mode: "create" | "edit";
@@ -87,7 +95,11 @@ export function TripFormModal({
 
     const dep = new Date(plannedDeparture);
     const arr = new Date(plannedArrival);
-    if (Number.isNaN(dep.getTime()) || Number.isNaN(arr.getTime()) || arr <= dep) {
+    if (
+      Number.isNaN(dep.getTime()) ||
+      Number.isNaN(arr.getTime()) ||
+      arr <= dep
+    ) {
       return "Estimasi kedatangan harus lebih lambat daripada jadwal keberangkatan.";
     }
 
@@ -154,21 +166,25 @@ export function TripFormModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2133]/70 p-4"
       role="dialog"
       aria-modal="true"
     >
-      <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="flex items-start justify-between gap-4 border-b border-zinc-100 pb-4 dark:border-zinc-800">
+      <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-[6px] border border-[#18324B]/25 bg-[#FBF9F4] p-6">
+        <div className="flex items-start justify-between gap-4 border-b border-[#18324B]/14 pb-4">
           <div>
-            <h2 className="text-lg font-bold text-zinc-950 dark:text-zinc-50">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#9A4B28]">
+              Perencanaan Rute Perjalanan
+            </p>
+            <h2 className="mt-0.5 text-lg font-bold text-[#18324B]">
               {mode === "create"
                 ? "Buat Rencana Perjalanan (Draft)"
                 : "Edit Draft Perjalanan"}
             </h2>
-            <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-              Rencana perjalanan awal disimpan sebagai <code className="font-mono">draft</code>{" "}
-              dan baru dapat dilihat pengemudi setelah dipublikasikan menjadi{" "}
+            <p className="mt-1 text-xs text-[#18324B]/70">
+              Rencana perjalanan awal disimpan sebagai{" "}
+              <code className="font-mono">draft</code> dan baru dapat dilihat
+              pengemudi setelah dipublikasikan menjadi{" "}
               <code className="font-mono">scheduled</code>.
             </p>
           </div>
@@ -176,20 +192,17 @@ export function TripFormModal({
             type="button"
             onClick={onClose}
             disabled={isSubmitting}
-            className="cursor-pointer rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800"
+            className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-[6px] border border-[#18324B]/18 text-[#18324B]/70 transition-colors hover:bg-[#ECE7DA] hover:text-[#18324B] sm:min-h-8 sm:min-w-8"
             aria-label="Tutup modal"
           >
-            ✕
+            <X className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
           </button>
         </div>
 
         {errorMessage && (
-          <div
-            role="alert"
-            className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900/70 dark:bg-rose-950/50 dark:text-rose-300"
-          >
+          <ConsoleAlert tone="error" className="mt-4">
             {errorMessage}
-          </div>
+          </ConsoleAlert>
         )}
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4" noValidate>
@@ -197,9 +210,9 @@ export function TripFormModal({
             <div>
               <label
                 htmlFor="trip-vehicle"
-                className="block text-sm font-medium text-zinc-800 dark:text-zinc-200"
+                className="block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
               >
-                Kendaraan Armada <span className="text-rose-600">*</span>
+                Kendaraan Armada <span className="text-[#8C3318]">*</span>
               </label>
               <select
                 id="trip-vehicle"
@@ -207,7 +220,7 @@ export function TripFormModal({
                 disabled={isSubmitting}
                 value={vehicleId}
                 onChange={(e) => setVehicleId(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                className={`${consoleSelectClass} mt-1.5 w-full`}
               >
                 <option value="">-- Pilih Kendaraan --</option>
                 {vehicles.map((v) => (
@@ -221,7 +234,7 @@ export function TripFormModal({
             <div>
               <label
                 htmlFor="trip-driver"
-                className="block text-sm font-medium text-zinc-800 dark:text-zinc-200"
+                className="block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
               >
                 Pengemudi (Opsional saat Draft)
               </label>
@@ -230,7 +243,7 @@ export function TripFormModal({
                 disabled={isSubmitting || !isCompanyVerified}
                 value={driverUserId}
                 onChange={(e) => setDriverUserId(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-blue-600 focus:outline-none disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                className={`${consoleSelectClass} mt-1.5 w-full`}
               >
                 <option value="">Belum ditugaskan</option>
                 {drivers.map((d) => (
@@ -240,7 +253,7 @@ export function TripFormModal({
                 ))}
               </select>
               {!isCompanyVerified && (
-                <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">
+                <p className="mt-1 text-[11px] font-medium text-[#9A4B28]">
                   Penugasan driver hanya tersedia setelah perusahaan verified.
                 </p>
               )}
@@ -248,20 +261,18 @@ export function TripFormModal({
           </div>
 
           {selectedVehicle && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-xs dark:border-zinc-800 dark:bg-zinc-950/60">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-[#18324B]/16 bg-[#ECE7DA]/45 px-4 py-3 text-xs">
               <div>
-                <span className="text-zinc-500 dark:text-zinc-400">
+                <span className="text-[#18324B]/68">
                   Kapasitas Maks. Armada:{" "}
                 </span>
-                <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">
-                  {selectedVehicle.max_weight_kg.toLocaleString("id-ID")} kg /{" "}
+                <span className="font-mono font-semibold text-[#18324B]">
+                  {selectedVehicle.max_weight_kg.toLocaleString("id-ID")} kg ·{" "}
                   {selectedVehicle.max_volume_m3.toLocaleString("id-ID")} m³
                 </span>
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-zinc-500 dark:text-zinc-400">
-                  Inspeksi:
-                </span>
+                <span className="text-[#18324B]/68">Inspeksi:</span>
                 <InspectionStatusBadge
                   status={selectedVehicle.inspection_status}
                 />
@@ -273,9 +284,9 @@ export function TripFormModal({
             <div>
               <label
                 htmlFor="trip-origin"
-                className="block text-sm font-medium text-zinc-800 dark:text-zinc-200"
+                className="block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
               >
-                Lokasi Asal <span className="text-rose-600">*</span>
+                Lokasi Asal <span className="text-[#8C3318]">*</span>
               </label>
               <input
                 id="trip-origin"
@@ -285,16 +296,16 @@ export function TripFormModal({
                 value={originLocation}
                 onChange={(e) => setOriginLocation(e.target.value)}
                 placeholder="Jakarta"
-                className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                className={`${consoleInputClass} mt-1.5`}
               />
             </div>
 
             <div>
               <label
                 htmlFor="trip-destination"
-                className="block text-sm font-medium text-zinc-800 dark:text-zinc-200"
+                className="block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
               >
-                Lokasi Tujuan <span className="text-rose-600">*</span>
+                Lokasi Tujuan <span className="text-[#8C3318]">*</span>
               </label>
               <input
                 id="trip-destination"
@@ -304,7 +315,7 @@ export function TripFormModal({
                 value={destinationLocation}
                 onChange={(e) => setDestinationLocation(e.target.value)}
                 placeholder="Surabaya"
-                className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                className={`${consoleInputClass} mt-1.5`}
               />
             </div>
           </div>
@@ -313,7 +324,7 @@ export function TripFormModal({
             <div>
               <label
                 htmlFor="trip-origin-addr"
-                className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                className="block text-xs font-medium text-[#18324B]/78"
               >
                 Alamat Asal (Opsional)
               </label>
@@ -324,14 +335,14 @@ export function TripFormModal({
                 value={originAddress}
                 onChange={(e) => setOriginAddress(e.target.value)}
                 placeholder="Gudang Pelabuhan Tanjung Priok"
-                className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                className={`${consoleInputClass} mt-1.5`}
               />
             </div>
 
             <div>
               <label
                 htmlFor="trip-dest-addr"
-                className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                className="block text-xs font-medium text-[#18324B]/78"
               >
                 Alamat Tujuan (Opsional)
               </label>
@@ -342,7 +353,7 @@ export function TripFormModal({
                 value={destinationAddress}
                 onChange={(e) => setDestinationAddress(e.target.value)}
                 placeholder="Kawasan Industri Rungkut"
-                className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                className={`${consoleInputClass} mt-1.5`}
               />
             </div>
           </div>
@@ -351,9 +362,9 @@ export function TripFormModal({
             <div>
               <label
                 htmlFor="trip-departure"
-                className="block text-sm font-medium text-zinc-800 dark:text-zinc-200"
+                className="block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
               >
-                Jadwal Keberangkatan <span className="text-rose-600">*</span>
+                Jadwal Keberangkatan <span className="text-[#8C3318]">*</span>
               </label>
               <input
                 id="trip-departure"
@@ -362,16 +373,16 @@ export function TripFormModal({
                 disabled={isSubmitting}
                 value={plannedDeparture}
                 onChange={(e) => setPlannedDeparture(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                className={`${consoleInputClass} mt-1.5 font-mono`}
               />
             </div>
 
             <div>
               <label
                 htmlFor="trip-arrival"
-                className="block text-sm font-medium text-zinc-800 dark:text-zinc-200"
+                className="block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
               >
-                Estimasi Kedatangan <span className="text-rose-600">*</span>
+                Estimasi Kedatangan <span className="text-[#8C3318]">*</span>
               </label>
               <input
                 id="trip-arrival"
@@ -380,7 +391,7 @@ export function TripFormModal({
                 disabled={isSubmitting}
                 value={plannedArrival}
                 onChange={(e) => setPlannedArrival(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                className={`${consoleInputClass} mt-1.5 font-mono`}
               />
             </div>
           </div>
@@ -389,10 +400,10 @@ export function TripFormModal({
             <div>
               <label
                 htmlFor="trip-weight"
-                className="block text-sm font-medium text-zinc-800 dark:text-zinc-200"
+                className="block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
               >
                 Kapasitas Berat Ditawarkan (kg){" "}
-                <span className="text-rose-600">*</span>
+                <span className="text-[#8C3318]">*</span>
               </label>
               <input
                 id="trip-weight"
@@ -404,17 +415,17 @@ export function TripFormModal({
                 value={offeredWeightKg}
                 onChange={(e) => setOfferedWeightKg(e.target.value)}
                 placeholder="3000"
-                className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                className={`${consoleInputClass} mt-1.5 font-mono`}
               />
             </div>
 
             <div>
               <label
                 htmlFor="trip-volume"
-                className="block text-sm font-medium text-zinc-800 dark:text-zinc-200"
+                className="block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
               >
                 Kapasitas Volume Ditawarkan (m³){" "}
-                <span className="text-rose-600">*</span>
+                <span className="text-[#8C3318]">*</span>
               </label>
               <input
                 id="trip-volume"
@@ -426,13 +437,13 @@ export function TripFormModal({
                 value={offeredVolumeM3}
                 onChange={(e) => setOfferedVolumeM3(e.target.value)}
                 placeholder="12.5"
-                className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                className={`${consoleInputClass} mt-1.5 font-mono`}
               />
             </div>
           </div>
 
           {selectedVehicle && (
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            <p className="text-xs text-[#18324B]/68">
               Catatan: Selisih kapasitas terhadap batas armada (
               {Math.max(
                 0,
@@ -443,20 +454,23 @@ export function TripFormModal({
             </p>
           )}
 
-          <div className="flex flex-col-reverse gap-3 border-t border-zinc-100 pt-4 sm:flex-row sm:justify-end dark:border-zinc-800">
+          <div className="flex flex-col-reverse gap-3 border-t border-[#18324B]/14 pt-4 sm:flex-row sm:justify-end">
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="cursor-pointer rounded-xl border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300"
+              className={consoleSecondaryBtnClass}
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+              className={consoleAccentBtnClass}
             >
+              {isSubmitting && (
+                <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#FBF9F4] border-t-transparent" />
+              )}
               {isSubmitting
                 ? "Menyimpan..."
                 : mode === "create"

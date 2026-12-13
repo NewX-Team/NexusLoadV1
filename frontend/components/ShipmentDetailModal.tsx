@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { X } from "lucide-react";
 import {
   cancelCompanyShipment,
   fetchCompanyShipmentDetail,
@@ -9,6 +10,13 @@ import {
   type ShipmentRecord,
 } from "@/lib/api/shipments";
 import { ShipmentStatusBadge } from "@/components/ShipmentStatusBadge";
+import {
+  ConsoleAlert,
+  consoleAccentBtnClass,
+  consoleDangerBtnClass,
+  consolePrimaryBtnClass,
+  consoleSecondaryBtnClass,
+} from "@/components/ConsolePrimitives";
 
 interface ShipmentDetailModalProps {
   shipmentId: string;
@@ -74,17 +82,21 @@ export function ShipmentDetailModal({
   const canModify = shipment.status === "open" && !shipment.has_active_booking;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-      <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="flex items-start justify-between gap-4 border-b border-zinc-200 pb-4 dark:border-zinc-800">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2133]/70 p-4"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-[6px] border border-[#18324B]/25 bg-[#FBF9F4] p-6">
+        <div className="flex items-start justify-between gap-4 border-b border-[#18324B]/14 pb-4">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <ShipmentStatusBadge status={shipment.status} />
-              <span className="font-mono text-xs text-zinc-500 dark:text-zinc-400">
+              <span className="font-mono text-xs text-[#18324B]/60">
                 #{shipment.id.slice(0, 8)}
               </span>
             </div>
-            <h2 className="text-xl font-bold text-zinc-950 dark:text-zinc-50">
+            <h2 className="text-xl font-bold text-[#18324B]">
               {shipment.origin_location} → {shipment.destination_location}
             </h2>
           </div>
@@ -92,88 +104,91 @@ export function ShipmentDetailModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg px-2.5 py-1 text-sm text-zinc-500 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+            className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-[6px] border border-[#18324B]/18 text-[#18324B]/70 transition-colors hover:bg-[#ECE7DA] hover:text-[#18324B] sm:min-h-8 sm:min-w-8"
+            aria-label="Tutup modal"
           >
-            ✕
+            <X className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
           </button>
         </div>
 
         <div className="mt-4 space-y-4">
           {loadingDetail && (
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Memuat detail terbaru...
-            </p>
+            <p className="text-xs text-[#18324B]/65">Memuat detail terbaru...</p>
           )}
 
           {actionError && (
-            <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
+            <ConsoleAlert tone="error" className="text-xs">
               {actionError}
-            </div>
+            </ConsoleAlert>
           )}
 
           {actionSuccess && (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
+            <ConsoleAlert tone="success" className="text-xs">
               {actionSuccess}
-            </div>
+            </ConsoleAlert>
           )}
 
-          <dl className="grid gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-xs sm:grid-cols-2 dark:border-zinc-800 dark:bg-zinc-800/40">
+          <dl className="grid gap-3 rounded-[6px] border border-[#18324B]/16 bg-[#ECE7DA]/45 p-4 text-xs sm:grid-cols-2">
             <div>
-              <dt className="text-zinc-500 dark:text-zinc-400">Jenis Barang</dt>
-              <dd className="mt-0.5 font-semibold text-zinc-900 dark:text-zinc-100">
+              <dt className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#18324B]/60">
+                Jenis Barang
+              </dt>
+              <dd className="mt-0.5 font-semibold text-[#18324B]">
                 {shipment.cargo_type}
               </dd>
             </div>
             <div>
-              <dt className="text-zinc-500 dark:text-zinc-400">
+              <dt className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#18324B]/60">
                 Jenis Kendaraan Diperlukan
               </dt>
-              <dd className="mt-0.5 font-semibold text-zinc-900 dark:text-zinc-100">
+              <dd className="mt-0.5 font-semibold text-[#18324B]">
                 {shipment.required_vehicle_type || "Fleksibel / Tidak ditentukan"}
               </dd>
             </div>
             <div>
-              <dt className="text-zinc-500 dark:text-zinc-400">
+              <dt className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#18324B]/60">
                 Berat & Volume
               </dt>
-              <dd className="mt-0.5 font-semibold text-zinc-900 dark:text-zinc-100">
+              <dd className="mt-0.5 font-mono font-semibold text-[#18324B]">
                 {shipment.weight_kg.toLocaleString("id-ID")} kg ·{" "}
                 {shipment.volume_m3} m³
               </dd>
             </div>
             <div>
-              <dt className="text-zinc-500 dark:text-zinc-400">Dibuat Pada</dt>
-              <dd className="mt-0.5 font-medium text-zinc-900 dark:text-zinc-100">
+              <dt className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#18324B]/60">
+                Dibuat Pada
+              </dt>
+              <dd className="mt-0.5 font-mono font-medium text-[#18324B]">
                 {formatShipmentDateTime(shipment.created_at)}
               </dd>
             </div>
             <div>
-              <dt className="text-zinc-500 dark:text-zinc-400">
+              <dt className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#18324B]/60">
                 Jadwal Pickup
               </dt>
-              <dd className="mt-0.5 font-semibold text-zinc-900 dark:text-zinc-100">
+              <dd className="mt-0.5 font-mono font-semibold text-[#18324B]">
                 {formatShipmentDateTime(shipment.pickup_scheduled_at)}
               </dd>
             </div>
             <div>
-              <dt className="text-zinc-500 dark:text-zinc-400">
+              <dt className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#18324B]/60">
                 Deadline Pengiriman
               </dt>
-              <dd className="mt-0.5 font-semibold text-zinc-900 dark:text-zinc-100">
+              <dd className="mt-0.5 font-mono font-semibold text-[#18324B]">
                 {formatShipmentDateTime(shipment.delivery_deadline_at)}
               </dd>
             </div>
             <div className="sm:col-span-2">
-              <dt className="text-zinc-500 dark:text-zinc-400">
+              <dt className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#18324B]/60">
                 Catatan Tambahan
               </dt>
-              <dd className="mt-0.5 whitespace-pre-wrap text-zinc-800 dark:text-zinc-200">
+              <dd className="mt-0.5 whitespace-pre-wrap text-[#18324B]/85">
                 {shipment.notes || "-"}
               </dd>
             </div>
           </dl>
 
-          <p className="rounded-xl border border-zinc-200 bg-zinc-50/70 px-3.5 py-2.5 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-950/40 dark:text-zinc-400">
+          <p className="rounded-[6px] border border-[#18324B]/16 bg-[#F4F1E8]/80 px-3.5 py-2.5 text-xs text-[#18324B]/74">
             Aturan MVP: satu shipment request akan dipenuhi oleh satu booking
             penuh. Status <strong>matched</strong>, <strong>in_transit</strong>,
             dan <strong>completed</strong> akan dikelola otomatis oleh modul
@@ -181,11 +196,11 @@ export function ShipmentDetailModal({
           </p>
 
           {confirmingCancel && canModify && (
-            <div className="rounded-xl border border-red-200 bg-red-50 p-4 dark:border-red-900/60 dark:bg-red-950/30">
-              <p className="text-xs font-semibold text-red-800 dark:text-red-200">
+            <div className="rounded-[6px] border border-[#8C3318]/45 bg-[#8C3318]/10 p-4">
+              <p className="text-xs font-semibold text-[#7C2D12]">
                 Konfirmasi Pembatalan Permintaan
               </p>
-              <p className="mt-1 text-xs text-red-700 dark:text-red-300">
+              <p className="mt-1 text-xs text-[#7C2D12]/85">
                 Permintaan yang sudah dibatalkan tidak dapat diaktifkan atau
                 diedit kembali.
               </p>
@@ -194,7 +209,7 @@ export function ShipmentDetailModal({
                   type="button"
                   onClick={handleConfirmCancel}
                   disabled={isCancelling}
-                  className="rounded-xl bg-red-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+                  className={consoleDangerBtnClass}
                 >
                   {isCancelling ? "Membatalkan..." : "Ya, Batalkan Permintaan"}
                 </button>
@@ -202,7 +217,7 @@ export function ShipmentDetailModal({
                   type="button"
                   onClick={() => setConfirmingCancel(false)}
                   disabled={isCancelling}
-                  className="rounded-xl border border-zinc-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                  className={consoleSecondaryBtnClass}
                 >
                   Kembali
                 </button>
@@ -210,12 +225,12 @@ export function ShipmentDetailModal({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-zinc-200 pt-4 dark:border-zinc-800">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[#18324B]/14 pt-4">
             <div className="flex flex-wrap gap-2">
               {shipment.status === "open" && (
                 <Link
                   href={`/dashboard/bookings?shipmentRequestId=${shipment.id}&tab=search`}
-                  className="rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-blue-700"
+                  className={consoleAccentBtnClass}
                 >
                   Cari Trip
                 </Link>
@@ -225,7 +240,7 @@ export function ShipmentDetailModal({
                   <button
                     type="button"
                     onClick={() => onEdit(shipment)}
-                    className="rounded-xl border border-zinc-300 px-3.5 py-2 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                    className={consoleSecondaryBtnClass}
                   >
                     Edit Permintaan
                   </button>
@@ -233,7 +248,7 @@ export function ShipmentDetailModal({
                     <button
                       type="button"
                       onClick={() => setConfirmingCancel(true)}
-                      className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
+                      className={consoleDangerBtnClass}
                     >
                       Batalkan Permintaan
                     </button>
@@ -245,7 +260,7 @@ export function ShipmentDetailModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl bg-zinc-900 px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+              className={consolePrimaryBtnClass}
             >
               Tutup
             </button>

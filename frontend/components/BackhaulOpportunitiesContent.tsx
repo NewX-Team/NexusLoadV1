@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { fetchCurrentUser, logoutUser } from "@/lib/api/auth";
+import { ChevronDown, Compass, HelpCircle, RefreshCw, Search } from "lucide-react";
+import { fetchCurrentUser } from "@/lib/api/auth";
 import {
   fetchBackhaulRecommendations,
   formatBackhaulDateTime,
@@ -18,11 +19,27 @@ import {
 import { fetchCompanyTrips, type TripRecord } from "@/lib/api/trips";
 import { BackhaulDetailModal } from "@/components/BackhaulDetailModal";
 import { BackhaulRecommendationCard } from "@/components/BackhaulRecommendationCard";
+import {
+  ConsoleAlert,
+  ConsoleGateCard,
+  ConsoleMetricStrip,
+  ConsolePageHeader,
+  VerificationStatusTag,
+  consoleAccentBtnClass,
+  consolePanelClass,
+  consolePrimaryBtnClass,
+  consoleSecondaryBtnClass,
+  consoleSelectClass,
+} from "@/components/ConsolePrimitives";
 
 type GateState =
   | { status: "loading" }
   | { status: "needs_onboarding" }
-  | { status: "verification_required"; verificationStatus: string; companyName: string }
+  | {
+      status: "verification_required";
+      verificationStatus: string;
+      companyName: string;
+    }
   | { status: "forbidden"; message: string }
   | { status: "error"; message: string }
   | {
@@ -30,6 +47,39 @@ type GateState =
       data: BackhaulListData;
       eligibleTrips: TripRecord[];
     };
+
+const HOW_IT_WORKS_STEPS = [
+  {
+    step: "1",
+    title: "Mencari perjalanan yang berpeluang membawa muatan balik",
+    detail:
+      "Sistem memeriksa perjalanan perusahaan Anda yang berstatus terjadwal atau sedang berjalan dengan armada aktif.",
+  },
+  {
+    step: "2",
+    title: "Mencocokkan arah perjalanan dan kebutuhan pengiriman",
+    detail:
+      "Hanya permintaan muatan terbuka arah sebaliknya dari perusahaan lain yang memenuhi syarat rute, kapasitas, jadwal, dan kelayakan kendaraan yang dipilih.",
+  },
+  {
+    step: "3",
+    title: "Menilai tingkat kecocokan peluang",
+    detail:
+      "Model analisis menghitung skor kecocokan (0–100) berdasarkan penggunaan kapasitas, perkiraan waktu, dan informasi inspeksi kendaraan.",
+  },
+  {
+    step: "4",
+    title: "Menandai kondisi operasional yang perlu diperhatikan",
+    detail:
+      "Pemeriksaan aturan operasional secara terpisah menyoroti tenggat waktu ketat, muatan hampir penuh, waktu tunggu lama, atau catatan inspeksi kendaraan.",
+  },
+  {
+    step: "5",
+    title: "Perusahaan meninjau hasil dan menentukan tindak lanjut",
+    detail:
+      "Anda dapat menandai peluang sebagai sudah dilihat, tertarik, atau diabaikan, lalu melanjutkan transaksi resmi melalui menu Booking.",
+  },
+];
 
 export function BackhaulOpportunitiesContent() {
   const router = useRouter();
@@ -61,7 +111,6 @@ export function BackhaulOpportunitiesContent() {
     message: string;
   } | null>(null);
 
-  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const scanLockRef = useRef(false);
 
   const mergeKnownVersions = useCallback((versions: string[]) => {
@@ -162,7 +211,7 @@ export function BackhaulOpportunitiesContent() {
         setGateState({
           status: "forbidden",
           message:
-            "Halaman Peluang Backhaul AI hanya tersedia untuk akun Company.",
+            "Halaman Peluang Muatan Balik hanya tersedia untuk akun Perusahaan.",
         });
         return;
       }
@@ -184,7 +233,7 @@ export function BackhaulOpportunitiesContent() {
         return;
       }
 
-      loadRecommendations(
+      void loadRecommendations(
         { status: "", modelVersion: "", tripId: initialTripIdParam },
         { includeTrips: true, signal: controller.signal }
       );
@@ -263,7 +312,6 @@ export function BackhaulOpportunitiesContent() {
         mergeKnownVersions([res.data.model_version]);
       }
 
-      // Selalu refresh daftar dari GET endpoint agar urutan/status terkunci sinkron dengan PostgreSQL
       setIsRefreshing(true);
       await loadRecommendations(
         {
@@ -304,7 +352,7 @@ export function BackhaulOpportunitiesContent() {
         setStatusFeedback({
           type: "error",
           message:
-            "Status rekomendasi ini sudah terkunci (expired/dismissed) di backend. Daftar dimuat ulang untuk sinkronisasi.",
+            "Keputusan pada rekomendasi ini sudah dikunci (diabaikan atau kedaluwarsa) dan tidak dapat diubah lagi. Daftar diperbarui ulang.",
         });
         await loadRecommendations({
           status: statusFilter,
@@ -322,17 +370,19 @@ export function BackhaulOpportunitiesContent() {
     }
 
     const labelMap: Record<AllowedBackhaulStatusTransition, string> = {
-      viewed: "Sudah Dilihat",
-      accepted: "Diterima",
+      viewed: "Sudah dilihat",
+      accepted: "Tertarik",
       dismissed: "Diabaikan",
     };
 
     setStatusFeedback({
       type: "success",
-      message: `Status rekomendasi berhasil diperbarui menjadi '${labelMap[nextStatus]}'.`,
+      message:
+        nextStatus === "accepted"
+          ? "Peluang ditandai sebagai 'Tertarik'. Untuk melanjutkan transaksi, proses pemesanan dilakukan melalui menu Booking."
+          : `Status rekomendasi berhasil diperbarui menjadi '${labelMap[nextStatus]}'.`,
     });
 
-    // Refresh dari GET endpoint supaya filter status dan data tersimpan selalu akurat
     await loadRecommendations({
       status: statusFilter,
       modelVersion: modelVersionFilter,
@@ -344,12 +394,6 @@ export function BackhaulOpportunitiesContent() {
   function handleOpenDetail(rec: BackhaulRecommendationItem) {
     setStatusFeedback(null);
     setDetailRecId(rec.recommendation_id);
-  }
-
-  async function handleLogout() {
-    setIsLoggingOut(true);
-    await logoutUser();
-    router.replace("/login");
   }
 
   const activeDetailRec = useMemo(() => {
@@ -387,133 +431,94 @@ export function BackhaulOpportunitiesContent() {
 
   if (gateState.status === "loading") {
     return (
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
-        <div className="rounded-2xl border border-zinc-200 bg-white p-8 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-          <div className="h-6 w-56 animate-pulse rounded bg-zinc-200 dark:bg-zinc-800" />
-          <div className="mt-3 h-4 w-80 animate-pulse rounded bg-zinc-100 dark:bg-zinc-800/70" />
-          <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div
-                key={i}
-                className="h-24 animate-pulse rounded-xl bg-zinc-100 dark:bg-zinc-800/60"
-              />
-            ))}
-          </div>
-          <div className="mt-6 space-y-4">
-            {Array.from({ length: 2 }).map((_, i) => (
-              <div
-                key={i}
-                className="h-44 animate-pulse rounded-2xl bg-zinc-100 dark:bg-zinc-800/50"
-              />
-            ))}
-          </div>
+      <div className="flex min-h-[50vh] items-center justify-center py-12">
+        <div className="flex items-center gap-3 rounded-[6px] border border-[#18324B]/18 bg-[#FBF9F4] px-5 py-3.5 text-sm font-medium text-[#18324B]">
+          <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#18324B] border-t-transparent" />
+          Memuat peluang muatan balik...
         </div>
-      </main>
+      </div>
     );
   }
 
   if (gateState.status === "needs_onboarding") {
     return (
-      <main className="mx-auto max-w-2xl px-4 py-14 sm:px-6">
-        <div className="rounded-2xl border border-amber-200 bg-white p-8 shadow-sm dark:border-amber-900/60 dark:bg-zinc-900">
-          <h1 className="text-xl font-semibold text-zinc-950 dark:text-zinc-50">
-            Profil Perusahaan Belum Lengkap
-          </h1>
-          <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
-            Lengkapi profil perusahaan Anda terlebih dahulu sebelum memindai dan
-            mengelola rekomendasi peluang backhaul AI.
-          </p>
-          <div className="mt-6 flex flex-wrap gap-3">
-            <Link
-              href="/onboarding/company"
-              className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
-            >
-              Lengkapi Profil Perusahaan
-            </Link>
-            <Link
-              href="/dashboard"
-              className="rounded-xl border border-zinc-300 px-4 py-2.5 text-sm font-semibold text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
-            >
-              Kembali ke Dashboard
-            </Link>
-          </div>
-        </div>
-      </main>
+      <div className="py-8">
+        <ConsoleGateCard
+          tone="warning"
+          title="Profil Perusahaan Belum Lengkap"
+          description="Lengkapi profil perusahaan Anda terlebih dahulu sebelum memindai dan meninjau rekomendasi peluang muatan balik."
+          actions={
+            <>
+              <Link href="/onboarding/company" className={consoleAccentBtnClass}>
+                Lengkapi Profil Perusahaan
+              </Link>
+              <Link href="/dashboard" className={consoleSecondaryBtnClass}>
+                Kembali ke Dashboard
+              </Link>
+            </>
+          }
+        />
+      </div>
     );
   }
 
   if (gateState.status === "verification_required") {
     return (
-      <main className="mx-auto max-w-2xl px-4 py-14 sm:px-6">
-        <div className="rounded-2xl border border-amber-200 bg-white p-8 shadow-sm dark:border-amber-900/60 dark:bg-zinc-900">
-          <p className="text-xs font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400">
-            Verifikasi Perusahaan Diperlukan
-          </p>
-          <h1 className="mt-1.5 text-xl font-semibold text-zinc-950 dark:text-zinc-50">
-            Akses Peluang Backhaul AI Belum Aktif
-          </h1>
-          <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
-            Status verifikasi <strong>{gateState.companyName}</strong> saat ini{" "}
-            <span className="font-mono font-semibold">
-              {gateState.verificationStatus}
-            </span>
-            . Hanya perusahaan yang telah diverifikasi oleh Super Admin yang
-            dapat memindai dan membaca rekomendasi peluang backhaul.
-          </p>
-          <div className="mt-6 flex flex-wrap gap-3">
-            <Link
-              href="/dashboard"
-              className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
-            >
+      <div className="py-8">
+        <ConsoleGateCard
+          tone="warning"
+          title="Akses Peluang Muatan Balik Belum Aktif"
+          description={`Akun ${gateState.companyName} belum terverifikasi. Hanya perusahaan yang telah diverifikasi oleh Super Admin yang dapat mencari dan meninjau rekomendasi muatan balik.`}
+          badge={<VerificationStatusTag status={gateState.verificationStatus} />}
+          actions={
+            <Link href="/dashboard" className={consoleAccentBtnClass}>
               Ke Dashboard & Verifikasi
             </Link>
-          </div>
-        </div>
-      </main>
+          }
+        />
+      </div>
     );
   }
 
   if (gateState.status === "forbidden" || gateState.status === "error") {
     return (
-      <main className="mx-auto max-w-2xl px-4 py-14 sm:px-6">
-        <div className="rounded-2xl border border-rose-200 bg-white p-8 shadow-sm dark:border-rose-900/60 dark:bg-zinc-900">
-          <h1 className="text-xl font-semibold text-zinc-950 dark:text-zinc-50">
-            {gateState.status === "forbidden"
+      <div className="py-8">
+        <ConsoleGateCard
+          tone="error"
+          title={
+            gateState.status === "forbidden"
               ? "Akses Ditolak"
-              : "Gagal Memuat Peluang Backhaul"}
-          </h1>
-          <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
-            {gateState.message}
-          </p>
-          <div className="mt-6 flex flex-wrap gap-3">
-            {gateState.status === "error" && (
-              <button
-                type="button"
-                onClick={() => {
-                  setGateState({ status: "loading" });
-                  void loadRecommendations(
-                    {
-                      status: statusFilter,
-                      modelVersion: modelVersionFilter,
-                      tripId: tripFilter,
-                    },
-                    { includeTrips: true }
-                  );
-                }}
-                className="cursor-pointer rounded-xl bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900"
-              >
-                Coba Lagi
-              </button>
-            )}
-            <Link
-              href="/dashboard"
-              className="rounded-xl border border-zinc-300 px-4 py-2.5 text-sm font-semibold text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
-            >
-              Kembali ke Dashboard
-            </Link>
-          </div>
-        </div>
-      </main>
+              : "Gagal Memuat Peluang Muatan Balik"
+          }
+          description={gateState.message}
+          actions={
+            <>
+              {gateState.status === "error" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGateState({ status: "loading" });
+                    void loadRecommendations(
+                      {
+                        status: statusFilter,
+                        modelVersion: modelVersionFilter,
+                        tripId: tripFilter,
+                      },
+                      { includeTrips: true }
+                    );
+                  }}
+                  className={consolePrimaryBtnClass}
+                >
+                  Coba Lagi
+                </button>
+              )}
+              <Link href="/dashboard" className={consoleSecondaryBtnClass}>
+                Kembali ke Dashboard
+              </Link>
+            </>
+          }
+        />
+      </div>
     );
   }
 
@@ -523,147 +528,137 @@ export function BackhaulOpportunitiesContent() {
   );
 
   return (
-    <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6 sm:py-10">
-      {/* Header */}
-      <header className="flex flex-col gap-4 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-zinc-500 dark:text-zinc-400">
-            <Link
-              href="/dashboard"
-              className="hover:text-blue-600 dark:hover:text-blue-400"
-            >
-              Dashboard
-            </Link>
-            <span>/</span>
-            <span className="text-zinc-900 dark:text-zinc-100">
-              Peluang Backhaul AI
-            </span>
-          </div>
-          <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-zinc-950 dark:text-zinc-50">
-            Peluang Backhaul AI
-          </h1>
-          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-            Temukan peluang muatan untuk perjalanan kembali armada Anda
-            berdasarkan kesesuaian rute, kapasitas, dan waktu.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
+    <div className="space-y-6">
+      <ConsolePageHeader
+        eyebrow={data.company.name}
+        title="Peluang Muatan Balik"
+        description="Temukan muatan pengisi untuk rute kembali armada Anda, lengkap dengan penilaian kecocokan dan pemeriksaan kondisi operasional."
+        actions={
           <button
             type="button"
             disabled={isScanning}
-            onClick={handleRunScan}
-            className="inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-0"
+            onClick={() => void handleRunScan()}
+            className={`${consoleAccentBtnClass} min-h-11 shrink-0 whitespace-nowrap sm:min-h-0`}
           >
-            {isScanning && (
+            {isScanning ? (
               <span
-                className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent"
+                className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#FBF9F4] border-t-transparent"
                 aria-hidden="true"
               />
+            ) : (
+              <Search className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
             )}
-            {isScanning ? "Memindai Peluang..." : "Pindai Peluang Backhaul"}
+            {isScanning ? "Memindai Peluang..." : "Cari Peluang Muatan Balik"}
           </button>
+        }
+      />
 
-          <Link
-            href="/dashboard"
-            className="inline-flex min-h-11 items-center justify-center rounded-xl border border-zinc-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-50 sm:min-h-0 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
-          >
-            Dashboard
-          </Link>
-
-          <button
-            type="button"
-            onClick={handleLogout}
-            disabled={isLoggingOut}
-            className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-zinc-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-60 sm:min-h-0 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
-          >
-            {isLoggingOut ? "Keluar..." : "Keluar"}
-          </button>
+      {/* How the analysis works — accessible plain-language guide */}
+      <details
+        className={`${consolePanelClass} group`}
+        open={data.recommendations.length === 0}
+      >
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-[#18324B] select-none hover:bg-[#ECE7DA]/45 sm:min-h-0">
+          <span className="flex items-center gap-2">
+            <HelpCircle
+              className="h-4 w-4 shrink-0 text-[#9A4B28]"
+              strokeWidth={1.8}
+              aria-hidden="true"
+            />
+            <span>Bagaimana analisis bekerja?</span>
+          </span>
+          <ChevronDown
+            className="h-4 w-4 shrink-0 text-[#18324B]/65 transition-transform group-open:rotate-180"
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+        </summary>
+        <div className="border-t border-[#18324B]/12 px-4 py-4">
+          <ol className="grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-5">
+            {HOW_IT_WORKS_STEPS.map((item) => (
+              <li
+                key={item.step}
+                className="space-y-1 border-l-2 border-[#C8754D]/55 pl-3"
+              >
+                <p className="font-semibold text-[#18324B]">
+                  {item.step}. {item.title}
+                </p>
+                <p className="leading-relaxed text-[#18324B]/72">
+                  {item.detail}
+                </p>
+              </li>
+            ))}
+          </ol>
         </div>
-      </header>
+      </details>
 
       {/* Overview Statistics */}
       {overviewStats && (
         <section className="space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-zinc-500 dark:text-zinc-400">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#18324B]/68">
             <span>
-              Ringkasan data untuk{" "}
-              <strong>{data.company.name}</strong> (
+              Ringkasan untuk{" "}
+              <strong className="font-semibold text-[#18324B]">
+                {data.company.name}
+              </strong>{" "}
+              (
               {hasActiveFilters
                 ? "mengikuti filter aktif"
-                : "seluruh rekomendasi tersimpan"}
+                : "seluruh peluang tersimpan"}
               )
             </span>
-            {data.model_versions_present.length > 0 && (
-              <span className="font-mono text-[11px]">
-                Versi model tersimpan:{" "}
-                {data.model_versions_present.join(", ")}
-              </span>
-            )}
           </div>
 
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-              <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                Total Rekomendasi
-              </p>
-              <p className="mt-1.5 text-2xl font-bold tabular-nums text-zinc-950 dark:text-zinc-50">
-                {overviewStats.total}
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-blue-200 bg-white p-4 shadow-sm dark:border-blue-900/50 dark:bg-zinc-900">
-              <p className="text-xs font-medium text-blue-700 dark:text-blue-400">
-                Perlu Ditinjau (Suggested / Viewed)
-              </p>
-              <p className="mt-1.5 text-2xl font-bold tabular-nums text-blue-700 dark:text-blue-300">
-                {overviewStats.pendingReview}
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm dark:border-emerald-900/50 dark:bg-zinc-900">
-              <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                Diterima
-              </p>
-              <p className="mt-1.5 text-2xl font-bold tabular-nums text-emerald-700 dark:text-emerald-300">
-                {overviewStats.accepted}
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-amber-200 bg-white p-4 shadow-sm dark:border-amber-900/50 dark:bg-zinc-900">
-              <p className="text-xs font-medium text-amber-700 dark:text-amber-400">
-                Peringatan Operasional
-              </p>
-              {overviewStats.evaluatedCount > 0 ? (
-                <>
-                  <p className="mt-1.5 text-2xl font-bold tabular-nums text-amber-700 dark:text-amber-300">
-                    {overviewStats.withRiskWarnings}
-                    <span className="ml-1.5 text-xs font-normal text-zinc-500 dark:text-zinc-400">
-                      / {overviewStats.evaluatedCount} dievaluasi flag
-                    </span>
-                  </p>
-                </>
-              ) : (
-                <p className="mt-2 text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                  Belum ada data model V3B dengan evaluasi flag risiko
-                </p>
-              )}
-            </div>
-          </div>
+          <ConsoleMetricStrip
+            items={[
+              {
+                label: "Total Peluang",
+                value: overviewStats.total,
+                note: "Rekomendasi tersimpan",
+              },
+              {
+                label: "Perlu Ditinjau",
+                value: overviewStats.pendingReview,
+                note: "Belum diputuskan",
+                accent: "navy",
+              },
+              {
+                label: "Tertarik",
+                value: overviewStats.accepted,
+                note: "Ditandai untuk tindak lanjut",
+                accent: "navy",
+              },
+              {
+                label: "Perlu Perhatian",
+                value:
+                  overviewStats.evaluatedCount > 0
+                    ? `${overviewStats.withRiskWarnings} / ${overviewStats.evaluatedCount}`
+                    : "-",
+                note:
+                  overviewStats.evaluatedCount > 0
+                    ? "Peluang dengan catatan operasional"
+                    : "Pemeriksaan operasional tidak tersedia",
+                accent:
+                  overviewStats.withRiskWarnings > 0
+                    ? "terracotta"
+                    : "default",
+              },
+            ]}
+          />
         </section>
       )}
 
       {/* Scan Controls & Filters */}
-      <section className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="flex flex-col gap-3 border-b border-zinc-100 pb-4 lg:flex-row lg:items-center lg:justify-between dark:border-zinc-800">
+      <section className={`${consolePanelClass} space-y-4 p-5`}>
+        <div className="flex flex-col gap-3 border-b border-[#18324B]/14 pb-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
-            <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-              Pemindaian Peluang Balik
+            <h2 className="text-sm font-semibold text-[#18324B]">
+              Pemindaian Peluang Muatan Balik
             </h2>
-            <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-              Pemindaian mengevaluasi trip aktif (scheduled / in_transit)
-              terhadap permintaan muatan terbuka arah balik yang memenuhi syarat
-              kelayakan rute, kapasitas, dan jadwal.
+            <p className="mt-0.5 text-xs leading-relaxed text-[#18324B]/70">
+              Pilih perjalanan yang ingin diperiksa, lalu jalankan pemindaian
+              untuk mencocokkannya dengan permintaan pengiriman terbuka arah
+              sebaliknya.
             </p>
           </div>
 
@@ -672,10 +667,12 @@ export function BackhaulOpportunitiesContent() {
               value={scanTripId}
               onChange={(e) => setScanTripId(e.target.value)}
               disabled={isScanning}
-              aria-label="Pilih cakupan trip untuk dipindai"
-              className="min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900 outline-none focus:border-blue-500 disabled:opacity-60 sm:min-h-0 sm:w-auto sm:max-w-xs dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+              aria-label="Pilih cakupan perjalanan untuk dipindai"
+              className={`${consoleSelectClass} min-h-11 w-full text-xs sm:min-h-0 sm:w-auto sm:max-w-xs`}
             >
-              <option value="">Semua Trip Eligible ({eligibleTrips.length})</option>
+              <option value="">
+                Semua perjalanan memenuhi syarat ({eligibleTrips.length})
+              </option>
               {eligibleTrips.map((trip) => (
                 <option key={trip.id} value={trip.id}>
                   {trip.origin_location} → {trip.destination_location} (
@@ -687,10 +684,10 @@ export function BackhaulOpportunitiesContent() {
             <button
               type="button"
               disabled={isScanning}
-              onClick={handleRunScan}
-              className="inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-0 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+              onClick={() => void handleRunScan()}
+              className={`${consolePrimaryBtnClass} min-h-11 shrink-0 whitespace-nowrap text-xs sm:min-h-0`}
             >
-              {isScanning ? "Memindai..." : "Jalankan Scan"}
+              {isScanning ? "Memindai..." : "Jalankan Pemindaian"}
             </button>
           </div>
         </div>
@@ -703,43 +700,47 @@ export function BackhaulOpportunitiesContent() {
               onChange={(e) => handleStatusFilterChange(e.target.value)}
               disabled={isRefreshing}
               aria-label="Filter status rekomendasi"
-              className="min-h-11 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900 outline-none focus:border-blue-500 sm:min-h-0 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+              className={`${consoleSelectClass} min-h-11 text-xs sm:min-h-0`}
             >
-              <option value="">Semua Status</option>
-              <option value="suggested">Disarankan (suggested)</option>
-              <option value="viewed">Sudah Dilihat (viewed)</option>
-              <option value="accepted">Diterima (accepted)</option>
-              <option value="dismissed">Diabaikan (dismissed)</option>
-              <option value="expired">Kedaluwarsa (expired)</option>
+              <option value="">Semua status</option>
+              <option value="suggested">Disarankan</option>
+              <option value="viewed">Sudah dilihat</option>
+              <option value="accepted">Tertarik</option>
+              <option value="dismissed">Diabaikan</option>
+              <option value="expired">Kedaluwarsa</option>
             </select>
 
-            <select
-              value={modelVersionFilter}
-              onChange={(e) => handleModelVersionFilterChange(e.target.value)}
-              disabled={isRefreshing}
-              aria-label="Filter versi model AI"
-              className="min-h-11 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900 outline-none focus:border-blue-500 sm:min-h-0 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
-            >
-              <option value="">Semua Versi Model</option>
-              {knownModelVersions.map((ver) => (
-                <option key={ver} value={ver}>
-                  Model v{ver}
-                </option>
-              ))}
-            </select>
+            {knownModelVersions.length > 0 && (
+              <select
+                value={modelVersionFilter}
+                onChange={(e) =>
+                  handleModelVersionFilterChange(e.target.value)
+                }
+                disabled={isRefreshing}
+                aria-label="Filter versi analisis"
+                className={`${consoleSelectClass} min-h-11 text-xs sm:min-h-0`}
+              >
+                <option value="">Semua versi analisis</option>
+                {knownModelVersions.map((ver) => (
+                  <option key={ver} value={ver}>
+                    Analisis versi {ver}
+                  </option>
+                ))}
+              </select>
+            )}
 
             {eligibleTrips.length > 0 && (
               <select
                 value={tripFilter}
                 onChange={(e) => handleTripFilterChange(e.target.value)}
                 disabled={isRefreshing}
-                aria-label="Filter berdasarkan trip awal"
-                className="min-h-11 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900 outline-none focus:border-blue-500 sm:min-h-0 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+                aria-label="Filter berdasarkan perjalanan awal"
+                className={`${consoleSelectClass} min-h-11 text-xs sm:min-h-0`}
               >
-                <option value="">Semua Trip</option>
+                <option value="">Semua perjalanan</option>
                 {eligibleTrips.map((trip) => (
                   <option key={trip.id} value={trip.id}>
-                    Trip: {trip.origin_location} → {trip.destination_location}
+                    {trip.origin_location} → {trip.destination_location}
                   </option>
                 ))}
               </select>
@@ -749,9 +750,9 @@ export function BackhaulOpportunitiesContent() {
               <button
                 type="button"
                 onClick={handleResetFilters}
-                className="min-h-11 cursor-pointer rounded-xl border border-zinc-300 px-3 py-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 sm:min-h-0 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                className={`${consoleSecondaryBtnClass} min-h-11 text-xs sm:min-h-0`}
               >
-                Reset Filter
+                Atur ulang filter
               </button>
             )}
           </div>
@@ -759,9 +760,14 @@ export function BackhaulOpportunitiesContent() {
           <button
             type="button"
             disabled={isRefreshing}
-            onClick={() => applyFilters({})}
-            className="min-h-11 cursor-pointer rounded-xl border border-zinc-300 px-3 py-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-60 sm:min-h-0 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            onClick={() => void applyFilters({})}
+            className={`${consoleSecondaryBtnClass} min-h-11 text-xs sm:min-h-0`}
           >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`}
+              strokeWidth={1.8}
+              aria-hidden="true"
+            />
             {isRefreshing ? "Memuat..." : "Muat Ulang"}
           </button>
         </div>
@@ -769,182 +775,168 @@ export function BackhaulOpportunitiesContent() {
 
       {/* Scan Outcome Banner */}
       {scanFeedback?.kind === "error" && (
-        <div
-          role="alert"
-          className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-300"
-        >
-          <p className="font-semibold">Pemindaian Gagal</p>
-          <p className="mt-1 text-xs">{scanFeedback.message}</p>
-        </div>
+        <ConsoleAlert tone="error" title="Pemindaian tidak dapat diselesaikan">
+          <p className="text-xs">{scanFeedback.message}</p>
+        </ConsoleAlert>
       )}
 
       {scanFeedback?.kind === "result" && (
-        <div
-          role="status"
-          className={`rounded-2xl border p-4 text-xs ${
+        <ConsoleAlert
+          tone={
             scanFeedback.data.ai_status === "scored"
-              ? "border-emerald-200 bg-emerald-50/80 text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200"
+              ? "success"
               : scanFeedback.data.ai_status === "no_candidates"
-                ? "border-slate-200 bg-slate-50 text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
-                : "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200"
-          }`}
+                ? "info"
+                : "warning"
+          }
+          title={
+            scanFeedback.data.ai_status === "scored"
+              ? `Pemindaian selesai — ${scanFeedback.data.recommendations.length} peluang ditemukan atau diperbarui`
+              : scanFeedback.data.ai_status === "no_candidates"
+                ? "Belum ada peluang muatan balik yang cocok saat ini"
+                : "Layanan analisis sedang tidak tersedia"
+          }
+          className="text-xs"
         >
           {scanFeedback.data.ai_status === "scored" && (
-            <div className="space-y-1">
-              <p className="text-sm font-semibold">
-                Pemindaian Selesai ({scanFeedback.data.recommendations.length}{" "}
-                rekomendasi aktif diperbarui/disimpan)
-              </p>
-              <p>
-                Trip dipindai:{" "}
-                <strong className="font-mono">
-                  {scanFeedback.data.eligible_trips_scanned}
-                </strong>{" "}
-                · Kandidat eligible:{" "}
-                <strong className="font-mono">
-                  {scanFeedback.data.eligible_candidates_count}
-                </strong>{" "}
-                · Model aktif:{" "}
-                <strong className="font-mono">
-                  v{scanFeedback.data.model_version}
-                </strong>{" "}
-                ({scanFeedback.data.model_type || "-"})
-                {scanFeedback.data.target_semantics
-                  ? ` · Target: ${scanFeedback.data.target_semantics}`
-                  : ""}
-              </p>
-            </div>
+            <p>
+              Perjalanan diperiksa:{" "}
+              <strong>{scanFeedback.data.eligible_trips_scanned}</strong> ·
+              Kandidat memenuhi syarat:{" "}
+              <strong>{scanFeedback.data.eligible_candidates_count}</strong> ·
+              Menggunakan analisis versi{" "}
+              <strong>{scanFeedback.data.model_version}</strong>.
+            </p>
           )}
 
           {scanFeedback.data.ai_status === "no_candidates" && (
-            <div className="space-y-1">
-              <p className="text-sm font-semibold">
-                Tidak Ada Peluang Backhaul Eligible Ditemukan
-              </p>
-              <p>
-                {scanFeedback.data.message} (Trip dipindai:{" "}
-                <span className="font-mono">
-                  {scanFeedback.data.eligible_trips_scanned}
-                </span>
-                , kandidat eligible:{" "}
-                <span className="font-mono">
-                  {scanFeedback.data.eligible_candidates_count}
-                </span>
-                ).
-              </p>
-            </div>
+            <p>
+              Belum ditemukan permintaan muatan arah balik yang memenuhi
+              kriteria rute, kapasitas kendaraan, inspeksi layak/perlu
+              perhatian, dan jendela jadwal (
+              {scanFeedback.data.eligible_trips_scanned} perjalanan diperiksa).
+            </p>
           )}
 
           {scanFeedback.data.ai_status === "unavailable" && (
             <div className="space-y-1">
-              <p className="text-sm font-semibold">
-                Layanan AI Engine Tidak Tersedia untuk Pemindaian Baru
-              </p>
-              <p>{scanFeedback.data.message}</p>
-              <p className="font-mono text-[11px]">
-                Selector: {scanFeedback.data.requested_model_selector || "-"} ·
-                Kode: {scanFeedback.data.ai_error_code || "UNAVAILABLE"}
-                {scanFeedback.data.ai_error_status
-                  ? ` (HTTP ${scanFeedback.data.ai_error_status})`
-                  : ""}
-              </p>
               <p>
-                Rekomendasi tersimpan sebelumnya di bawah tetap dipertahankan dan
-                tidak diganti dengan skor palsu.
+                Pemindaian baru tidak dapat dijalankan karena layanan analisis
+                sedang tidak dapat dijangkau. Daftar rekomendasi tersimpan
+                sebelumnya tetap aman dan ditampilkan di bawah tanpa skor
+                buatan.
               </p>
+              {scanFeedback.data.message && (
+                <p className="text-[11px] opacity-80">
+                  Keterangan sistem: {scanFeedback.data.message}
+                </p>
+              )}
             </div>
           )}
-        </div>
+        </ConsoleAlert>
       )}
 
       {/* List Refresh / Status Feedback Banners */}
       {listError && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-300"
-        >
-          <span>Gagal memperbarui daftar: {listError}</span>
-          <button
-            type="button"
-            onClick={() => applyFilters({})}
-            className="cursor-pointer rounded-lg border border-rose-300 bg-white px-3 py-1 font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-800 dark:bg-zinc-900 dark:text-rose-300"
-          >
-            Coba Lagi
-          </button>
-        </div>
+        <ConsoleAlert tone="error" className="text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span>Gagal memperbarui daftar peluang: {listError}</span>
+            <button
+              type="button"
+              onClick={() => void applyFilters({})}
+              className={consoleSecondaryBtnClass}
+            >
+              Coba Lagi
+            </button>
+          </div>
+        </ConsoleAlert>
       )}
 
       {statusFeedback && !activeDetailRec && (
-        <div
-          role="status"
-          className={`rounded-2xl border px-4 py-3 text-xs ${
-            statusFeedback.type === "success"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300"
-              : "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-300"
-          }`}
+        <ConsoleAlert
+          tone={statusFeedback.type === "success" ? "success" : "error"}
+          className="text-xs"
         >
-          {statusFeedback.message}
-        </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{statusFeedback.message}</span>
+            {statusFeedback.type === "success" && (
+              <Link
+                href="/dashboard/bookings"
+                className="font-semibold underline hover:text-[#9A4B28]"
+              >
+                Buka Menu Booking
+              </Link>
+            )}
+          </div>
+        </ConsoleAlert>
       )}
 
       {/* Cross-version Isolation Notice */}
       {(data.ranking_mode === "separated_by_model_version" ||
         data.cross_version_score_comparison_blocked) && (
-        <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-900/80 dark:text-slate-300">
-          <p className="font-semibold text-slate-900 dark:text-slate-100">
-            Peringkat Dipisahkan per Versi Model (
-            {data.model_versions_present.join(", ")})
-          </p>
-          <p className="mt-0.5">
-            Rekomendasi berasal dari lebih dari satu versi model dengan skala
-            kalibrasi berbeda. Skor antar-versi <strong>tidak</strong>{" "}
-            dibandingkan secara global; peringkat (#1, #2, ...) hanya berlaku di
-            dalam kelompok versi model masing-masing.
-          </p>
-        </div>
+        <ConsoleAlert
+          tone="info"
+          title="Peringkat dipisahkan berdasarkan versi analisis"
+          className="text-xs"
+        >
+          Daftar rekomendasi ini berasal dari lebih dari satu versi analisis (
+          {data.model_versions_present.map((v) => `versi ${v}`).join(", ")}).
+          Setiap versi menggunakan skala perhitungan tersendiri, sehingga urutan
+          peringkat (#1, #2, ...) hanya dibandingkan di dalam kelompok versi
+          yang sama.
+        </ConsoleAlert>
       )}
 
       {/* Empty States or Grouped Recommendations */}
       {data.recommendations.length === 0 ? (
         hasActiveFilters ? (
-          <section className="rounded-2xl border border-zinc-200 bg-white p-8 text-center shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-            <p className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-              Tidak ada rekomendasi untuk filter ini.
+          <section
+            className={`${consolePanelClass} border-dashed p-8 text-center`}
+          >
+            <p className="text-base font-semibold text-[#18324B]">
+              Tidak ada peluang yang sesuai dengan filter pilihan Anda.
             </p>
-            <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-              Ubah atau atur ulang filter status, versi model, atau trip untuk
-              melihat rekomendasi lain yang tersimpan.
+            <p className="mt-1 text-xs text-[#18324B]/68">
+              Ubah atau atur ulang filter status, versi analisis, atau
+              perjalanan untuk melihat peluang tersimpan lainnya.
             </p>
             <button
               type="button"
               onClick={handleResetFilters}
-              className="mt-4 inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl bg-zinc-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-zinc-800 sm:min-h-0 dark:bg-zinc-100 dark:text-zinc-900"
+              className={`${consolePrimaryBtnClass} mt-4 min-h-11 sm:min-h-0`}
             >
-              Reset Filter
+              Atur Ulang Filter
             </button>
           </section>
         ) : (
-          <section className="rounded-2xl border border-zinc-200 bg-white p-8 text-center shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-            <h2 className="text-base font-semibold text-zinc-950 dark:text-zinc-50">
-              Belum Ada Rekomendasi Backhaul Tersimpan
+          <section
+            className={`${consolePanelClass} flex flex-col items-center border-dashed p-8 text-center`}
+          >
+            <Compass
+              className="h-7 w-7 text-[#18324B]/45"
+              strokeWidth={1.6}
+              aria-hidden="true"
+            />
+            <h2 className="mt-3 text-base font-semibold text-[#18324B]">
+              Belum ada rekomendasi muatan balik tersimpan
             </h2>
-            <p className="mx-auto mt-1.5 max-w-xl text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
-              Jalankan pemindaian peluang backhaul untuk mencocokkan perjalanan
-              terjadwal Anda yang masih aktif dengan permintaan pengiriman
-              terbuka arah balik dari perusahaan lain.
+            <p className="mx-auto mt-1.5 max-w-xl text-xs leading-relaxed text-[#18324B]/68">
+              Jalankan pemindaian untuk mencocokkan perjalanan terjadwal atau
+              berjalan milik perusahaan Anda dengan permintaan muatan arah balik
+              dari perusahaan lain.
             </p>
             <div className="mt-5 flex flex-wrap justify-center gap-3">
               <button
                 type="button"
                 disabled={isScanning}
-                onClick={handleRunScan}
-                className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-blue-700 disabled:opacity-60 sm:min-h-0"
+                onClick={() => void handleRunScan()}
+                className={`${consoleAccentBtnClass} min-h-11 sm:min-h-0`}
               >
-                {isScanning ? "Memindai..." : "Pindai Peluang Backhaul"}
+                {isScanning ? "Memindai..." : "Cari Peluang Muatan Balik"}
               </button>
               <Link
                 href="/dashboard/trips"
-                className="inline-flex min-h-11 items-center justify-center rounded-xl border border-zinc-300 px-4 py-2.5 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-50 sm:min-h-0 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                className={`${consoleSecondaryBtnClass} min-h-11 sm:min-h-0`}
               >
                 Kelola Perjalanan
               </Link>
@@ -955,24 +947,19 @@ export function BackhaulOpportunitiesContent() {
         <div className="space-y-6">
           {data.recommendations_by_model_version.map((group) => (
             <section key={group.model_version} className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200/80 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#18324B]/18 pb-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="font-mono text-sm font-bold text-zinc-950 dark:text-zinc-50">
-                    Model v{group.model_version}
+                  <h2 className="text-sm font-bold text-[#18324B]">
+                    Hasil Analisis — Versi {group.model_version}
                   </h2>
-                  {group.model_type && (
-                    <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                      {group.model_type}
-                    </span>
-                  )}
-                  {group.target_semantics && (
-                    <span className="rounded-md bg-blue-50 px-2 py-0.5 font-mono text-[11px] text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
-                      {group.target_semantics}
+                  {!group.risk_flag_version && (
+                    <span className="rounded-[4px] border border-[#18324B]/20 bg-[#ECE7DA] px-2 py-0.5 text-[11px] font-medium text-[#18324B]/78">
+                      Tanpa pemeriksaan risiko otomatis
                     </span>
                   )}
                 </div>
-                <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                  {group.count} rekomendasi (ranking internal versi ini)
+                <span className="text-xs font-medium text-[#18324B]/68">
+                  {group.count} peluang (diurutkan di dalam versi ini)
                 </span>
               </div>
 
@@ -1001,6 +988,6 @@ export function BackhaulOpportunitiesContent() {
           onUpdateStatus={handleStatusUpdate}
         />
       )}
-    </main>
+    </div>
   );
 }

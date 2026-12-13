@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { fetchCurrentUser, logoutUser } from "@/lib/api/auth";
+import { PackageCheck, Plus, Search } from "lucide-react";
+import { fetchCurrentUser } from "@/lib/api/auth";
 import {
   fetchCompanyShipments,
   formatShipmentDateTime,
@@ -13,6 +14,17 @@ import {
 import { ShipmentStatusBadge } from "@/components/ShipmentStatusBadge";
 import { ShipmentFormModal } from "@/components/ShipmentFormModal";
 import { ShipmentDetailModal } from "@/components/ShipmentDetailModal";
+import {
+  ConsoleGateCard,
+  ConsoleMetricStrip,
+  ConsolePageHeader,
+  consoleAccentBtnClass,
+  consoleInputClass,
+  consolePanelClass,
+  consolePrimaryBtnClass,
+  consoleSecondaryBtnClass,
+  consoleSelectClass,
+} from "@/components/ConsolePrimitives";
 
 type ShipmentsGateState =
   | { status: "loading" }
@@ -31,7 +43,6 @@ export function ShipmentsContent() {
   const [statusFilter, setStatusFilter] = useState("");
   const [page, setPage] = useState(1);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const [formModalState, setFormModalState] = useState<{
     open: boolean;
@@ -108,7 +119,7 @@ export function ShipmentsContent() {
         return;
       }
 
-      loadShipments("", "", 1, controller.signal);
+      void loadShipments("", "", 1, controller.signal);
     });
 
     return () => {
@@ -127,229 +138,147 @@ export function ShipmentsContent() {
     setIsRefreshing(false);
   }
 
-  async function handleLogout() {
-    setIsLoggingOut(true);
-    await logoutUser();
-    router.replace("/login");
-  }
-
-  function handleSearchSubmit(event: React.FormEvent<HTMLFormElement>) {
+  function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setPage(1);
-    refreshShipments(searchQuery, statusFilter, 1);
+    void refreshShipments(searchQuery, statusFilter, 1);
   }
 
   function handleStatusFilterChange(nextStatus: string) {
     setStatusFilter(nextStatus);
     setPage(1);
-    refreshShipments(searchQuery, nextStatus, 1);
+    void refreshShipments(searchQuery, nextStatus, 1);
   }
 
   function handleResetFilters() {
     setSearchQuery("");
     setStatusFilter("");
     setPage(1);
-    refreshShipments("", "", 1);
+    void refreshShipments("", "", 1);
   }
 
   function handlePageChange(nextPage: number) {
     setPage(nextPage);
-    refreshShipments(searchQuery, statusFilter, nextPage);
+    void refreshShipments(searchQuery, statusFilter, nextPage);
   }
 
   if (gateState.status === "loading") {
     return (
-      <main className="mx-auto max-w-6xl px-6 py-12">
-        <div className="rounded-2xl border border-zinc-200 bg-white p-8 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-          <div className="h-6 w-52 animate-pulse rounded bg-zinc-200 dark:bg-zinc-800" />
-          <div className="mt-4 h-4 w-72 animate-pulse rounded bg-zinc-100 dark:bg-zinc-800/70" />
-          <div className="mt-6 grid gap-4 sm:grid-cols-5">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <div
-                key={i}
-                className="h-24 animate-pulse rounded-xl bg-zinc-100 dark:bg-zinc-800/60"
-              />
-            ))}
-          </div>
+      <div className="flex min-h-[50vh] items-center justify-center py-12">
+        <div className="flex items-center gap-3 rounded-[6px] border border-[#18324B]/18 bg-[#FBF9F4] px-5 py-3.5 text-sm font-medium text-[#18324B]">
+          <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#18324B] border-t-transparent" />
+          Memuat permintaan pengiriman...
         </div>
-      </main>
+      </div>
     );
   }
 
   if (gateState.status === "needs_onboarding") {
     return (
-      <main className="mx-auto max-w-2xl px-6 py-16">
-        <div className="rounded-2xl border border-amber-200 bg-white p-8 shadow-sm dark:border-amber-900/60 dark:bg-zinc-900">
-          <h1 className="text-xl font-semibold text-zinc-950 dark:text-zinc-50">
-            Profil Perusahaan Belum Lengkap
-          </h1>
-          <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
-            Lengkapi profil perusahaan Anda terlebih dahulu sebelum membuat
-            permintaan pengiriman barang.
-          </p>
-          <div className="mt-6 flex flex-wrap gap-3">
-            <Link
-              href="/onboarding/company"
-              className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
-            >
-              Lengkapi Profil Perusahaan
-            </Link>
-            <Link
-              href="/dashboard"
-              className="rounded-xl border border-zinc-300 px-4 py-2.5 text-sm font-semibold text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
-            >
-              Kembali ke Dashboard
-            </Link>
-          </div>
-        </div>
-      </main>
+      <div className="py-8">
+        <ConsoleGateCard
+          tone="warning"
+          title="Profil Perusahaan Belum Lengkap"
+          description="Lengkapi profil perusahaan Anda terlebih dahulu sebelum membuat permintaan pengiriman barang."
+          actions={
+            <>
+              <Link href="/onboarding/company" className={consoleAccentBtnClass}>
+                Lengkapi Profil Perusahaan
+              </Link>
+              <Link href="/dashboard" className={consoleSecondaryBtnClass}>
+                Kembali ke Dashboard
+              </Link>
+            </>
+          }
+        />
+      </div>
     );
   }
 
   if (gateState.status === "forbidden" || gateState.status === "error") {
     return (
-      <main className="mx-auto max-w-2xl px-6 py-16">
-        <div className="rounded-2xl border border-red-200 bg-white p-8 shadow-sm dark:border-red-900/60 dark:bg-zinc-900">
-          <h1 className="text-xl font-semibold text-zinc-950 dark:text-zinc-50">
-            {gateState.status === "forbidden"
+      <div className="py-8">
+        <ConsoleGateCard
+          tone="error"
+          title={
+            gateState.status === "forbidden"
               ? "Akses Ditolak"
-              : "Gagal Memuat Permintaan Pengiriman"}
-          </h1>
-          <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
-            {gateState.message}
-          </p>
-          <div className="mt-6">
-            <Link
-              href="/dashboard"
-              className="rounded-xl border border-zinc-300 px-4 py-2.5 text-sm font-semibold text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
-            >
+              : "Gagal Memuat Permintaan Pengiriman"
+          }
+          description={gateState.message}
+          actions={
+            <Link href="/dashboard" className={consolePrimaryBtnClass}>
               Kembali ke Dashboard
             </Link>
-          </div>
-        </div>
-      </main>
+          }
+        />
+      </div>
     );
   }
 
   const { data } = gateState;
 
   return (
-    <main className="mx-auto max-w-6xl space-y-6 px-6 py-10">
-      {/* Header */}
-      <header className="flex flex-col gap-4 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-zinc-500 dark:text-zinc-400">
-            <Link
-              href="/dashboard"
-              className="hover:text-blue-600 dark:hover:text-blue-400"
-            >
-              Dashboard
-            </Link>
-            <span>/</span>
-            <span className="text-zinc-900 dark:text-zinc-100">
-              Permintaan Pengiriman
-            </span>
-          </div>
-          <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-zinc-950 dark:text-zinc-50">
-            Permintaan Pengiriman — {data.company.name}
-          </h1>
-          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-            Ajukan dan kelola kebutuhan pengiriman muatan perusahaan Anda untuk
-            dipasangkan dengan kapasitas armada tersedia.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
+    <div className="space-y-6">
+      <ConsolePageHeader
+        eyebrow={data.company.name}
+        title="Permintaan Pengiriman Muatan"
+        description="Ajukan dan kelola kebutuhan pengiriman muatan perusahaan Anda untuk dipasangkan dengan kapasitas armada tersedia."
+        actions={
           <button
             type="button"
             onClick={() =>
               setFormModalState({ open: true, mode: "create", shipment: null })
             }
-            className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
+            className={consoleAccentBtnClass}
           >
-            + Buat Permintaan
+            <Plus className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
+            Buat Permintaan
           </button>
-          <Link
-            href="/dashboard"
-            className="rounded-xl border border-zinc-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
-          >
-            Dashboard
-          </Link>
-          <button
-            type="button"
-            onClick={handleLogout}
-            disabled={isLoggingOut}
-            className="rounded-xl border border-zinc-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
-          >
-            {isLoggingOut ? "Keluar..." : "Keluar"}
-          </button>
-        </div>
-      </header>
+        }
+      />
 
-      {/* Summary Cards */}
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-        <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-          <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-            Total Permintaan
-          </p>
-          <p className="mt-1.5 text-2xl font-bold text-zinc-950 dark:text-zinc-50">
-            {data.summary.total}
-          </p>
-        </div>
-        <div className="rounded-2xl border border-blue-200 bg-white p-4 shadow-sm dark:border-blue-900/50 dark:bg-zinc-900">
-          <p className="text-xs font-medium text-blue-600 dark:text-blue-400">
-            Open
-          </p>
-          <p className="mt-1.5 text-2xl font-bold text-blue-700 dark:text-blue-300">
-            {data.summary.open}
-          </p>
-        </div>
-        <div className="rounded-2xl border border-indigo-200 bg-white p-4 shadow-sm dark:border-indigo-900/50 dark:bg-zinc-900">
-          <p className="text-xs font-medium text-indigo-600 dark:text-indigo-400">
-            Matched
-          </p>
-          <p className="mt-1.5 text-2xl font-bold text-indigo-700 dark:text-indigo-300">
-            {data.summary.matched}
-          </p>
-        </div>
-        <div className="rounded-2xl border border-amber-200 bg-white p-4 shadow-sm dark:border-amber-900/50 dark:bg-zinc-900">
-          <p className="text-xs font-medium text-amber-600 dark:text-amber-400">
-            In Transit
-          </p>
-          <p className="mt-1.5 text-2xl font-bold text-amber-700 dark:text-amber-300">
-            {data.summary.in_transit}
-          </p>
-        </div>
-        <div className="col-span-2 rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm dark:border-emerald-900/50 dark:bg-zinc-900 sm:col-span-1">
-          <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
-            Completed
-          </p>
-          <p className="mt-1.5 text-2xl font-bold text-emerald-700 dark:text-emerald-300">
-            {data.summary.completed}
-          </p>
-        </div>
-      </section>
+      <ConsoleMetricStrip
+        items={[
+          { label: "Total Permintaan", value: data.summary.total },
+          { label: "Open", value: data.summary.open, accent: "navy" },
+          { label: "Matched", value: data.summary.matched, accent: "navy" },
+          {
+            label: "In Transit",
+            value: data.summary.in_transit,
+            accent: data.summary.in_transit > 0 ? "terracotta" : "default",
+          },
+          { label: "Completed", value: data.summary.completed, accent: "navy" },
+        ]}
+      />
 
-      {/* Filters */}
-      <section className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+      <section className={`${consolePanelClass} p-5`}>
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <form
             onSubmit={handleSearchSubmit}
-            className="flex flex-1 flex-col gap-2 sm:flex-row"
+            className="flex flex-1 flex-col gap-2.5 sm:flex-row"
           >
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari lokasi asal atau tujuan pengiriman..."
-              className="flex-1 rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
-            />
+            <div className="relative flex-1">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#18324B]/45"
+                strokeWidth={1.8}
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari lokasi asal atau tujuan pengiriman..."
+                aria-label="Cari lokasi asal atau tujuan pengiriman"
+                className={`${consoleInputClass} pl-9`}
+              />
+            </div>
             <button
               type="submit"
               disabled={isRefreshing}
-              className="rounded-xl bg-zinc-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+              className={consolePrimaryBtnClass}
             >
-              Cari Lokasi
+              {isRefreshing ? "Mencari..." : "Cari Lokasi"}
             </button>
           </form>
 
@@ -358,7 +287,7 @@ export function ShipmentsContent() {
               value={statusFilter}
               onChange={(e) => handleStatusFilterChange(e.target.value)}
               aria-label="Filter status permintaan pengiriman"
-              className="rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:border-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+              className={`${consoleSelectClass} sm:w-48`}
             >
               <option value="">Semua Status</option>
               <option value="open">Open</option>
@@ -372,29 +301,31 @@ export function ShipmentsContent() {
               <button
                 type="button"
                 onClick={handleResetFilters}
-                className="rounded-xl border border-zinc-300 px-3 py-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                className={consoleSecondaryBtnClass}
               >
                 Reset
               </button>
             )}
           </div>
         </div>
-      </section>
 
-      {/* Shipments List */}
-      <section className="space-y-3">
         {data.shipments.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-zinc-300 bg-white p-10 text-center dark:border-zinc-700 dark:bg-zinc-900">
-            <p className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+          <div className="mt-6 flex flex-col items-center justify-center rounded-[6px] border border-dashed border-[#18324B]/22 bg-[#F4F1E8]/60 px-6 py-10 text-center">
+            <PackageCheck
+              className="h-7 w-7 text-[#18324B]/45"
+              strokeWidth={1.6}
+              aria-hidden="true"
+            />
+            <p className="mt-3 text-sm font-semibold text-[#18324B]">
               {searchQuery || statusFilter
                 ? "Tidak ada permintaan pengiriman yang cocok dengan filter Anda."
                 : "Belum ada permintaan pengiriman."}
             </p>
-            <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+            <p className="mt-1 text-xs text-[#18324B]/65">
               Buat permintaan pengiriman baru untuk mencantumkan rute, jenis
               muatan, dan jadwal pickup Anda.
             </p>
-            <div className="mt-5">
+            <div className="mt-4">
               <button
                 type="button"
                 onClick={() =>
@@ -404,117 +335,108 @@ export function ShipmentsContent() {
                     shipment: null,
                   })
                 }
-                className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-700"
+                className={consoleAccentBtnClass}
               >
                 Buat Permintaan Pertama
               </button>
             </div>
           </div>
         ) : (
-          <div className="grid gap-4">
-            {data.shipments.map((shipment) => {
-              const canEdit =
-                shipment.status === "open" && !shipment.has_active_booking;
-              return (
-                <article
-                  key={shipment.id}
-                  className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm transition hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-700"
-                >
-                  <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                    <div className="space-y-2">
-                      <div className="flex flex-wrap items-center gap-2">
+          <div className="mt-5 overflow-x-auto">
+            <table className="w-full min-w-[840px] border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-[#18324B]/16 bg-[#ECE7DA]/65 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#18324B]/72">
+                  <th className="px-3 py-2.5">Rute & Muatan</th>
+                  <th className="px-3 py-2.5">Berat / Volume</th>
+                  <th className="px-3 py-2.5">Jadwal Pickup</th>
+                  <th className="px-3 py-2.5">Deadline</th>
+                  <th className="px-3 py-2.5">Status</th>
+                  <th className="px-3 py-2.5 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#18324B]/12">
+                {data.shipments.map((shipment) => {
+                  const canEdit =
+                    shipment.status === "open" && !shipment.has_active_booking;
+                  return (
+                    <tr
+                      key={shipment.id}
+                      className="align-top transition-colors hover:bg-[#ECE7DA]/45"
+                    >
+                      <td className="px-3 py-3.5">
+                        <p className="font-semibold text-[#18324B]">
+                          {shipment.origin_location} →{" "}
+                          {shipment.destination_location}
+                        </p>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex rounded-[4px] border border-[#18324B]/18 bg-[#ECE7DA]/75 px-2 py-0.5 text-[11px] font-medium text-[#18324B]">
+                            {shipment.cargo_type}
+                          </span>
+                          {shipment.required_vehicle_type && (
+                            <span className="inline-flex rounded-[4px] border border-[#C8754D]/40 bg-[#C8754D]/12 px-2 py-0.5 text-[11px] font-medium text-[#8C3F19]">
+                              Armada: {shipment.required_vehicle_type}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-3 py-3.5 font-mono text-xs text-[#18324B]/85">
+                        {shipment.weight_kg.toLocaleString("id-ID")} kg ·{" "}
+                        {shipment.volume_m3} m³
+                      </td>
+                      <td className="px-3 py-3.5 font-mono text-xs text-[#18324B]/80">
+                        {formatShipmentDateTime(shipment.pickup_scheduled_at)}
+                      </td>
+                      <td className="px-3 py-3.5 font-mono text-xs text-[#18324B]/80">
+                        {formatShipmentDateTime(shipment.delivery_deadline_at)}
+                      </td>
+                      <td className="px-3 py-3.5">
                         <ShipmentStatusBadge status={shipment.status} />
-                        <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-                          {shipment.cargo_type}
-                        </span>
-                        {shipment.required_vehicle_type && (
-                          <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
-                            Armada: {shipment.required_vehicle_type}
-                          </span>
-                        )}
-                      </div>
-
-                      <h2 className="text-lg font-semibold text-zinc-950 dark:text-zinc-50">
-                        {shipment.origin_location} →{" "}
-                        {shipment.destination_location}
-                      </h2>
-
-                      <div className="grid gap-2 text-xs text-zinc-600 dark:text-zinc-400 sm:grid-cols-2 lg:grid-cols-3">
-                        <div>
-                          <span className="font-medium text-zinc-500">
-                            Muatan:
-                          </span>{" "}
-                          <span className="font-semibold text-zinc-900 dark:text-zinc-100">
-                            {shipment.weight_kg.toLocaleString("id-ID")} kg ·{" "}
-                            {shipment.volume_m3} m³
-                          </span>
+                      </td>
+                      <td className="px-3 py-3.5 text-right">
+                        <div className="inline-flex flex-wrap justify-end gap-2">
+                          {shipment.status === "open" && (
+                            <Link
+                              href={`/dashboard/bookings?shipmentRequestId=${shipment.id}&tab=search`}
+                              className="inline-flex min-h-11 items-center rounded-[6px] bg-[#C8754D] px-3 py-1.5 text-xs font-semibold text-[#FBF9F4] transition-colors hover:bg-[#B3623B] sm:min-h-0"
+                            >
+                              Cari Trip
+                            </Link>
+                          )}
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFormModalState({
+                                  open: true,
+                                  mode: "edit",
+                                  shipment,
+                                })
+                              }
+                              className="min-h-11 cursor-pointer rounded-[6px] border border-[#18324B]/22 bg-[#FBF9F4] px-3 py-1.5 text-xs font-semibold text-[#18324B] transition-colors hover:bg-[#ECE7DA] sm:min-h-0"
+                            >
+                              Edit
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setDetailShipment(shipment)}
+                            className="min-h-11 cursor-pointer rounded-[6px] bg-[#18324B] px-3 py-1.5 text-xs font-semibold text-[#F4F1E8] transition-colors hover:bg-[#102336] sm:min-h-0"
+                          >
+                            Detail
+                          </button>
                         </div>
-                        <div>
-                          <span className="font-medium text-zinc-500">
-                            Pickup:
-                          </span>{" "}
-                          <span className="font-medium text-zinc-900 dark:text-zinc-100">
-                            {formatShipmentDateTime(
-                              shipment.pickup_scheduled_at
-                            )}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="font-medium text-zinc-500">
-                            Deadline:
-                          </span>{" "}
-                          <span className="font-medium text-zinc-900 dark:text-zinc-100">
-                            {formatShipmentDateTime(
-                              shipment.delivery_deadline_at
-                            )}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
-                      {shipment.status === "open" && (
-                        <Link
-                          href={`/dashboard/bookings?shipmentRequestId=${shipment.id}&tab=search`}
-                          className="rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-blue-700"
-                        >
-                          Cari Trip
-                        </Link>
-                      )}
-                      {canEdit && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setFormModalState({
-                              open: true,
-                              mode: "edit",
-                              shipment,
-                            })
-                          }
-                          className="rounded-xl border border-zinc-300 px-3.5 py-2 text-xs font-semibold text-zinc-800 transition hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
-                        >
-                          Edit
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setDetailShipment(shipment)}
-                        className="rounded-xl bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
-                      >
-                        Detail
-                      </button>
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
 
-        {/* Pagination */}
         {data.pagination.total_pages > 1 && (
-          <div className="flex items-center justify-between rounded-2xl border border-zinc-200 bg-white px-5 py-3 text-sm dark:border-zinc-800 dark:bg-zinc-900">
-            <span className="text-xs text-zinc-500 dark:text-zinc-400">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#18324B]/14 pt-4 text-sm">
+            <span className="font-mono text-xs text-[#18324B]/68">
               Halaman {data.pagination.page} dari {data.pagination.total_pages}{" "}
               ({data.pagination.total_items} permintaan)
             </span>
@@ -523,7 +445,7 @@ export function ShipmentsContent() {
                 type="button"
                 disabled={data.pagination.page <= 1 || isRefreshing}
                 onClick={() => handlePageChange(data.pagination.page - 1)}
-                className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-700 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-300"
+                className={consoleSecondaryBtnClass}
               >
                 Sebelumnya
               </button>
@@ -534,7 +456,7 @@ export function ShipmentsContent() {
                   isRefreshing
                 }
                 onClick={() => handlePageChange(data.pagination.page + 1)}
-                className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-700 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-300"
+                className={consoleSecondaryBtnClass}
               >
                 Berikutnya
               </button>
@@ -552,7 +474,7 @@ export function ShipmentsContent() {
           }
           onSuccess={() => {
             setFormModalState({ open: false, mode: "create", shipment: null });
-            refreshShipments(searchQuery, statusFilter, page);
+            void refreshShipments(searchQuery, statusFilter, page);
           }}
         />
       )}
@@ -571,10 +493,10 @@ export function ShipmentsContent() {
             });
           }}
           onShipmentChanged={() => {
-            refreshShipments(searchQuery, statusFilter, page);
+            void refreshShipments(searchQuery, statusFilter, page);
           }}
         />
       )}
-    </main>
+    </div>
   );
 }

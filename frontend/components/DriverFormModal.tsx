@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { X } from "lucide-react";
 import {
   createDriver,
   LICENSE_TYPE_OPTIONS,
@@ -8,6 +9,13 @@ import {
   type DriverRecord,
   type LicenseType,
 } from "@/lib/api/drivers";
+import {
+  ConsoleAlert,
+  consoleAccentBtnClass,
+  consoleInputClass,
+  consoleSecondaryBtnClass,
+  consoleSelectClass,
+} from "@/components/ConsolePrimitives";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_REGEX = /^[0-9+\-\s()]{6,30}$/;
@@ -50,7 +58,11 @@ export function DriverFormModal({
       const trimmedUsername = username.trim();
       const trimmedEmail = email.trim().toLowerCase();
 
-      if (trimmedUsername.length < 3 || trimmedUsername.length > 50 || /\s/.test(trimmedUsername)) {
+      if (
+        trimmedUsername.length < 3 ||
+        trimmedUsername.length > 50 ||
+        /\s/.test(trimmedUsername)
+      ) {
         return "Username harus terdiri dari 3 hingga 50 karakter tanpa spasi.";
       }
 
@@ -128,19 +140,22 @@ export function DriverFormModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2133]/70 p-4"
       role="dialog"
       aria-modal="true"
     >
-      <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="flex items-start justify-between gap-4 border-b border-zinc-100 pb-4 dark:border-zinc-800">
+      <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-[6px] border border-[#18324B]/25 bg-[#FBF9F4] p-6">
+        <div className="flex items-start justify-between gap-4 border-b border-[#18324B]/14 pb-4">
           <div>
-            <h2 className="text-lg font-bold text-zinc-950 dark:text-zinc-50">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#9A4B28]">
+              Akun & Lisensi Pengemudi
+            </p>
+            <h2 className="mt-0.5 text-lg font-bold text-[#18324B]">
               {mode === "create"
                 ? "Tambah Akun Pengemudi Baru"
                 : "Edit Profil Pengemudi"}
             </h2>
-            <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+            <p className="mt-1 text-xs text-[#18324B]/70">
               {mode === "create"
                 ? "Akun driver dibuat aktif dengan role 'driver' dan terhubung ke perusahaan Anda."
                 : "Perbarui informasi profil pengemudi (username & email akun tidak diubah di sini)."}
@@ -150,26 +165,23 @@ export function DriverFormModal({
             type="button"
             onClick={onClose}
             disabled={isSubmitting}
-            className="cursor-pointer rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800"
+            className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-[6px] border border-[#18324B]/18 text-[#18324B]/70 transition-colors hover:bg-[#ECE7DA] hover:text-[#18324B] sm:min-h-8 sm:min-w-8"
             aria-label="Tutup modal"
           >
-            ✕
+            <X className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
           </button>
         </div>
 
         {errorMessage && (
-          <div
-            role="alert"
-            className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900/70 dark:bg-rose-950/50 dark:text-rose-300"
-          >
+          <ConsoleAlert tone="error" className="mt-4">
             {errorMessage}
-          </div>
+          </ConsoleAlert>
         )}
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4" noValidate>
           {mode === "create" && (
-            <div className="space-y-4 rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 dark:border-zinc-800 dark:bg-zinc-950/50">
-              <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+            <div className="space-y-4 rounded-[6px] border border-[#18324B]/16 bg-[#ECE7DA]/45 p-4">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#18324B]/72">
                 Kredensial Login Driver
               </p>
 
@@ -177,9 +189,9 @@ export function DriverFormModal({
                 <div>
                   <label
                     htmlFor="driver-username"
-                    className="block text-xs font-medium text-zinc-800 dark:text-zinc-200"
+                    className="block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
                   >
-                    Username <span className="text-rose-600">*</span>
+                    Username <span className="text-[#8C3318]">*</span>
                   </label>
                   <input
                     id="driver-username"
@@ -189,16 +201,16 @@ export function DriverFormModal({
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="driver_budi"
-                    className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                    className={`${consoleInputClass} mt-1.5 font-mono placeholder:font-sans`}
                   />
                 </div>
 
                 <div>
                   <label
                     htmlFor="driver-email"
-                    className="block text-xs font-medium text-zinc-800 dark:text-zinc-200"
+                    className="block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
                   >
-                    Email <span className="text-rose-600">*</span>
+                    Email <span className="text-[#8C3318]">*</span>
                   </label>
                   <input
                     id="driver-email"
@@ -208,7 +220,7 @@ export function DriverFormModal({
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="budi.driver@perusahaan.co.id"
-                    className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                    className={`${consoleInputClass} mt-1.5`}
                   />
                 </div>
               </div>
@@ -216,10 +228,10 @@ export function DriverFormModal({
               <div>
                 <label
                   htmlFor="driver-password"
-                  className="block text-xs font-medium text-zinc-800 dark:text-zinc-200"
+                  className="block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
                 >
                   Password Awal (min. 8 karakter){" "}
-                  <span className="text-rose-600">*</span>
+                  <span className="text-[#8C3318]">*</span>
                 </label>
                 <input
                   id="driver-password"
@@ -229,7 +241,7 @@ export function DriverFormModal({
                   value={initialPassword}
                   onChange={(e) => setInitialPassword(e.target.value)}
                   placeholder="Minimal 8 karakter"
-                  className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                  className={`${consoleInputClass} mt-1.5`}
                 />
               </div>
             </div>
@@ -239,9 +251,9 @@ export function DriverFormModal({
             <div>
               <label
                 htmlFor="driver-full-name"
-                className="block text-sm font-medium text-zinc-800 dark:text-zinc-200"
+                className="block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
               >
-                Nama Lengkap <span className="text-rose-600">*</span>
+                Nama Lengkap <span className="text-[#8C3318]">*</span>
               </label>
               <input
                 id="driver-full-name"
@@ -251,16 +263,16 @@ export function DriverFormModal({
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="Budi Santoso"
-                className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                className={`${consoleInputClass} mt-1.5`}
               />
             </div>
 
             <div>
               <label
                 htmlFor="driver-phone"
-                className="block text-sm font-medium text-zinc-800 dark:text-zinc-200"
+                className="block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
               >
-                Nomor Telepon <span className="text-rose-600">*</span>
+                Nomor Telepon <span className="text-[#8C3318]">*</span>
               </label>
               <input
                 id="driver-phone"
@@ -270,7 +282,7 @@ export function DriverFormModal({
                 value={phoneNumber}
                 onChange={(e) => setPhoneNumber(e.target.value)}
                 placeholder="+62 812 3456 7890"
-                className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                className={`${consoleInputClass} mt-1.5 font-mono placeholder:font-sans`}
               />
             </div>
           </div>
@@ -279,9 +291,9 @@ export function DriverFormModal({
             <div>
               <label
                 htmlFor="driver-license-number"
-                className="block text-sm font-medium text-zinc-800 dark:text-zinc-200"
+                className="block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
               >
-                Nomor SIM <span className="text-rose-600">*</span>
+                Nomor SIM <span className="text-[#8C3318]">*</span>
               </label>
               <input
                 id="driver-license-number"
@@ -291,16 +303,16 @@ export function DriverFormModal({
                 value={licenseNumber}
                 onChange={(e) => setLicenseNumber(e.target.value)}
                 placeholder="1234-5678-9012"
-                className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm uppercase text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                className={`${consoleInputClass} mt-1.5 font-mono uppercase placeholder:font-sans placeholder:normal-case`}
               />
             </div>
 
             <div>
               <label
                 htmlFor="driver-license-expiry"
-                className="block text-sm font-medium text-zinc-800 dark:text-zinc-200"
+                className="block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
               >
-                Berlaku Hingga <span className="text-rose-600">*</span>
+                Berlaku Hingga <span className="text-[#8C3318]">*</span>
               </label>
               <input
                 id="driver-license-expiry"
@@ -309,7 +321,7 @@ export function DriverFormModal({
                 disabled={isSubmitting}
                 value={licenseExpiresAt}
                 onChange={(e) => setLicenseExpiresAt(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                className={`${consoleInputClass} mt-1.5 font-mono`}
               />
             </div>
           </div>
@@ -317,16 +329,16 @@ export function DriverFormModal({
           <div>
             <label
               htmlFor="driver-license-type"
-              className="block text-sm font-medium text-zinc-800 dark:text-zinc-200"
+              className="block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
             >
-              Jenis SIM <span className="text-rose-600">*</span>
+              Jenis SIM <span className="text-[#8C3318]">*</span>
             </label>
             <select
               id="driver-license-type"
               disabled={isSubmitting}
               value={licenseType}
               onChange={(e) => setLicenseType(e.target.value as LicenseType)}
-              className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2.5 text-sm text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+              className={`${consoleSelectClass} mt-1.5 w-full`}
             >
               {LICENSE_TYPE_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
@@ -336,12 +348,12 @@ export function DriverFormModal({
             </select>
           </div>
 
-          <div className="flex flex-col-reverse gap-3 border-t border-zinc-100 pt-4 sm:flex-row sm:justify-end dark:border-zinc-800">
+          <div className="flex flex-col-reverse gap-3 border-t border-[#18324B]/14 pt-4 sm:flex-row sm:justify-end">
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="cursor-pointer rounded-xl border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              className={consoleSecondaryBtnClass}
             >
               Batal
             </button>
@@ -349,10 +361,10 @@ export function DriverFormModal({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+              className={consoleAccentBtnClass}
             >
               {isSubmitting && (
-                <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#FBF9F4] border-t-transparent" />
               )}
               {isSubmitting
                 ? "Menyimpan..."

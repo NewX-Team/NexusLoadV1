@@ -9,37 +9,39 @@ export const metadata: Metadata = {
 
 export default function CompanyOnboardingPage() {
   return (
-    <div className="flex flex-1 flex-col bg-zinc-50 font-sans text-zinc-900 dark:bg-zinc-950 dark:text-zinc-50">
-      <header className="border-b border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="mx-auto flex w-full max-w-4xl items-center justify-between px-6 py-4">
+    <div className="flex min-h-screen flex-1 flex-col bg-[#F4F1E8] font-sans text-[#18324B]">
+      <header className="border-b border-[#102336] bg-[#18324B] text-[#F4F1E8]">
+        <div className="mx-auto flex w-full max-w-4xl items-center justify-between gap-4 px-6 py-4">
           <Link
             href="/"
-            className="inline-flex items-center gap-2.5 text-base font-bold tracking-tight text-zinc-950 dark:text-zinc-50"
+            className="inline-flex items-center gap-2.5 text-sm font-bold tracking-tight text-[#F4F1E8]"
           >
-            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-blue-600 text-xs font-bold text-white">
+            <span className="inline-flex h-7 w-7 items-center justify-center rounded-[4px] border border-[#F4F1E8]/25 bg-[#102336] font-mono text-xs font-bold text-[#F4F1E8]">
               NL
             </span>
             <span>Nexus Load</span>
           </Link>
 
-          <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+          <span className="border-l border-[#F4F1E8]/25 pl-3 font-mono text-xs uppercase tracking-wider text-[#F4F1E8]/78">
             Company Onboarding
           </span>
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-2xl flex-1 px-6 py-10">
-        <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm sm:p-8 dark:border-zinc-800 dark:bg-zinc-900">
-          <div className="mb-6 space-y-1.5">
-            <h1 className="text-2xl font-bold tracking-tight text-zinc-950 dark:text-zinc-50">
+      <main className="mx-auto w-full max-w-3xl flex-1 px-5 py-8 sm:px-8 sm:py-10">
+        <div className="rounded-[6px] border border-[#18324B]/18 bg-[#FBF9F4] p-6 sm:p-8">
+          <div className="mb-6 border-b border-[#18324B]/14 pb-5">
+            <div
+              className="mb-2.5 h-0.5 w-10 bg-[#C8754D]"
+              aria-hidden="true"
+            />
+            <h1 className="text-xl font-bold tracking-tight text-[#18324B] sm:text-2xl">
               Lengkapi Profil Perusahaan
             </h1>
-            <p className="text-sm leading-6 text-zinc-600 dark:text-zinc-400">
+            <p className="mt-1.5 text-sm leading-relaxed text-[#18324B]/74">
               Isi identitas perusahaan Anda untuk mengaktifkan keanggotaan{" "}
-              <span className="font-medium text-zinc-800 dark:text-zinc-200">
-                Owner
-              </span>{" "}
-              pada jaringan kapasitas Nexus Load.
+              <span className="font-semibold text-[#18324B]">Owner</span> pada
+              jaringan kapasitas Nexus Load.
             </p>
           </div>
 

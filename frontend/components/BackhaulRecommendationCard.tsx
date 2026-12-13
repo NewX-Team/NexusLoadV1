@@ -1,18 +1,31 @@
 "use client";
 
+import Link from "next/link";
 import {
   formatBackhaulDateTime,
-  formatHoursValue,
-  formatNormalizedScore,
   getDeadlineSlackHours,
   getTurnaroundHours,
   hasEvaluatedRiskFlags,
   type AllowedBackhaulStatusTransition,
   type BackhaulRecommendationItem,
 } from "@/lib/api/backhaul";
+import {
+  formatCapacityPercent,
+  formatHoursHuman,
+  formatInspectionStatusHuman,
+  formatRecommendationStatusHuman,
+  formatSuitabilityScore100,
+  getCapacityUtilizationRatios,
+} from "@/lib/backhaul/humanize";
 import { BackhaulStatusBadge } from "@/components/BackhaulStatusBadge";
 import { OperationalRiskBadge } from "@/components/OperationalRiskBadge";
 import { InspectionStatusBadge } from "@/components/VehicleStatusBadges";
+import {
+  ConsoleAlert,
+  consolePanelClass,
+  consolePrimaryBtnClass,
+  consoleSecondaryBtnClass,
+} from "@/components/ConsolePrimitives";
 
 interface BackhaulRecommendationCardProps {
   recommendation: BackhaulRecommendationItem;
@@ -32,6 +45,11 @@ export function BackhaulRecommendationCard({
 }: BackhaulRecommendationCardProps) {
   const turnaroundHours = getTurnaroundHours(rec);
   const deadlineSlackHours = getDeadlineSlackHours(rec);
+  const { weightRatio, volumeRatio } = getCapacityUtilizationRatios(rec);
+  const inspectionMeta = formatInspectionStatusHuman(
+    rec.vehicle.inspection_status
+  );
+
   const isLocked = rec.status === "dismissed" || rec.status === "expired";
   const canAcceptOrDismiss = !isLocked && !isUpdatingStatus;
   const evaluatedRiskFlags = hasEvaluatedRiskFlags(rec);
@@ -41,152 +59,167 @@ export function BackhaulRecommendationCard({
   );
 
   return (
-    <article className="min-w-0 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm transition hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-700">
-      <div className="flex flex-col gap-5 lg:grid lg:grid-cols-12 lg:items-start">
-        {/* Left: Route, Vehicle, Shipment & Schedule */}
-        <div className="min-w-0 space-y-4 lg:col-span-8">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
-              Peringkat #{rec.rank}
+    <article
+      className={`${consolePanelClass} min-w-0 overflow-hidden transition-colors hover:border-[#18324B]/32`}
+    >
+      {/* 1. Rute perjalanan balik + 2. Status rekomendasi */}
+      <div className="flex flex-col gap-3 border-b border-[#18324B]/14 bg-[#ECE7DA]/45 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#9A4B28]">
+            Peluang rute perjalanan balik
+          </p>
+          <h3 className="mt-0.5 break-words text-lg font-bold tracking-tight text-[#18324B]">
+            {rec.estimated_return_origin} → {rec.estimated_return_destination}
+          </h3>
+          <p className="mt-0.5 break-words text-xs text-[#18324B]/74">
+            Dari perjalanan awal:{" "}
+            <span className="font-semibold text-[#18324B]">
+              {rec.first_trip_origin} → {rec.first_trip_destination}
+            </span>{" "}
+            · Pengirim muatan:{" "}
+            <span className="font-semibold text-[#18324B]">
+              {rec.requester_company_name}
             </span>
-            <BackhaulStatusBadge status={rec.status} />
-            <span className="rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 font-mono text-[11px] text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-              Model v{rec.model_version}
-            </span>
-          </div>
+          </p>
+        </div>
 
-          {/* Route Summary */}
-          <div className="grid gap-3 rounded-xl border border-zinc-100 bg-zinc-50/70 p-3.5 sm:grid-cols-2 dark:border-zinc-800 dark:bg-zinc-950/50">
-            <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                Perjalanan Awal (Trip 1)
-              </p>
-              <p className="mt-1 break-words text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                {rec.first_trip_origin} → {rec.first_trip_destination}
-              </p>
-              <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                Berangkat: {formatBackhaulDateTime(rec.first_trip_schedule.planned_departure_at)}
-              </p>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                Est. Tiba: {formatBackhaulDateTime(rec.first_trip_schedule.planned_arrival_at)}
-              </p>
-            </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <span className="rounded-[4px] border border-[#18324B]/24 bg-[#FBF9F4] px-2.5 py-0.5 font-mono text-xs font-semibold text-[#18324B]">
+            Urutan #{rec.rank}
+          </span>
+          <BackhaulStatusBadge status={rec.status} />
+        </div>
+      </div>
 
-            <div className="min-w-0 border-t border-zinc-200/80 pt-3 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-3.5 dark:border-zinc-800">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-                Potensi Rute Balik (Backhaul)
+      {/* Main Split: Left = Operational facts + Section B | Right = Section A Score + Actions */}
+      <div className="grid min-w-0 lg:grid-cols-12 lg:divide-x lg:divide-[#18324B]/14">
+        {/* Left Column */}
+        <div className="min-w-0 divide-y divide-[#18324B]/12 p-5 lg:col-span-7">
+          {/* 4. Kendaraan & hasil inspeksi + 5. Informasi muatan */}
+          <div className="grid gap-5 pb-4 sm:grid-cols-2">
+            <div className="min-w-0 space-y-1.5">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#18324B]/64">
+                Kendaraan & hasil inspeksi
               </p>
-              <p className="mt-1 break-words text-sm font-semibold text-zinc-950 dark:text-zinc-50">
-                {rec.estimated_return_origin} → {rec.estimated_return_destination}
-              </p>
-              <p className="mt-0.5 break-words text-xs text-zinc-600 dark:text-zinc-300">
-                Pengirim:{" "}
-                <span className="font-medium">{rec.requester_company_name}</span>
-              </p>
-            </div>
-          </div>
-
-          {/* Vehicle & Shipment Facts */}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="min-w-0 rounded-xl border border-zinc-200/80 bg-white p-3.5 dark:border-zinc-800 dark:bg-zinc-950/30">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                  Armada & Inspeksi
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm font-bold text-[#18324B]">
+                  <span className="font-mono">{rec.vehicle.plate_number}</span>{" "}
+                  · {rec.vehicle.vehicle_type}
                 </p>
                 <InspectionStatusBadge status={rec.vehicle.inspection_status} />
               </div>
-              <p className="mt-1.5 break-words text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                <span className="font-mono">{rec.vehicle.plate_number}</span> ·{" "}
-                {rec.vehicle.vehicle_type}
+              <p className="text-xs text-[#18324B]/76">
+                Kapasitas maks:{" "}
+                <span className="font-mono font-medium text-[#18324B]">
+                  {rec.vehicle.max_weight_kg.toLocaleString("id-ID")} kg ·{" "}
+                  {rec.vehicle.max_volume_m3.toLocaleString("id-ID")} m³
+                </span>
               </p>
-              <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
-                Kapasitas Maks: {rec.vehicle.max_weight_kg.toLocaleString("id-ID")} kg ·{" "}
-                {rec.vehicle.max_volume_m3.toLocaleString("id-ID")} m³
+              <p className="text-[11px] leading-relaxed text-[#18324B]/68">
+                {inspectionMeta.helper}
               </p>
             </div>
 
-            <div className="min-w-0 rounded-xl border border-zinc-200/80 bg-white p-3.5 dark:border-zinc-800 dark:bg-zinc-950/30">
-              <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                Muatan & Jadwal Pengiriman
+            <div className="min-w-0 space-y-1.5">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#18324B]/64">
+                Informasi muatan
               </p>
-              <p className="mt-1.5 break-words text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+              <p className="break-words text-sm font-bold text-[#18324B]">
                 {rec.shipment.cargo_type} ·{" "}
-                {rec.shipment.weight_kg.toLocaleString("id-ID")} kg ·{" "}
-                {rec.shipment.volume_m3.toLocaleString("id-ID")} m³
+                <span className="font-mono">
+                  {rec.shipment.weight_kg.toLocaleString("id-ID")} kg ·{" "}
+                  {rec.shipment.volume_m3.toLocaleString("id-ID")} m³
+                </span>
               </p>
-              <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
-                Pref. Kendaraan:{" "}
+              <p className="text-xs text-[#18324B]/78">
+                Penggunaan kapasitas:{" "}
+                <strong className="font-mono text-[#18324B]">
+                  {formatCapacityPercent(weightRatio)}
+                </strong>{" "}
+                berat ·{" "}
+                <strong className="font-mono text-[#18324B]">
+                  {formatCapacityPercent(volumeRatio)}
+                </strong>{" "}
+                volume
+              </p>
+              <p className="text-xs text-[#18324B]/70">
+                Kebutuhan jenis kendaraan:{" "}
                 {rec.shipment.required_vehicle_type || "Tidak disyaratkan"}
               </p>
-              <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                Pickup: {formatBackhaulDateTime(rec.shipment.pickup_scheduled_at)}
-              </p>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                Batas Kirim: {formatBackhaulDateTime(rec.shipment.delivery_deadline_at)}
-              </p>
             </div>
           </div>
 
-          {/* Schedule Estimates */}
-          <div className="grid grid-cols-1 gap-2 rounded-xl border border-zinc-100 bg-zinc-50/50 px-3.5 py-2.5 text-xs sm:grid-cols-3 dark:border-zinc-800 dark:bg-zinc-950/40">
-            <div>
-              <span className="text-zinc-500 dark:text-zinc-400">
-                Est. Turnaround:{" "}
-              </span>
-              <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">
-                {formatHoursValue(turnaroundHours)}
-              </span>
-            </div>
-            <div>
-              <span className="text-zinc-500 dark:text-zinc-400">
-                Est. Tiba Balik:{" "}
-              </span>
-              <span className="font-medium text-zinc-900 dark:text-zinc-100">
-                {formatBackhaulDateTime(
-                  rec.estimated_return_schedule.estimated_return_arrival_at
-                )}
-              </span>
-            </div>
-            <div>
-              <span className="text-zinc-500 dark:text-zinc-400">
-                Sisa Slack Deadline:{" "}
-              </span>
-              <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">
-                {formatHoursValue(deadlineSlackHours)}
-              </span>
-            </div>
+          {/* 6. Jadwal penjemputan & deadline */}
+          <div className="py-4">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#18324B]/64">
+              Jadwal penjemputan dan batas pengiriman
+            </p>
+            <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-2 text-xs sm:grid-cols-2">
+              <div>
+                <dt className="text-[#18324B]/62">Jadwal penjemputan</dt>
+                <dd className="font-medium text-[#18324B]">
+                  {formatBackhaulDateTime(rec.shipment.pickup_scheduled_at)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[#18324B]/62">Batas pengiriman</dt>
+                <dd className="font-medium text-[#18324B]">
+                  {formatBackhaulDateTime(rec.shipment.delivery_deadline_at)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[#18324B]/62">
+                  Waktu persiapan perjalanan balik
+                </dt>
+                <dd className="font-medium text-[#18324B]">
+                  {formatHoursHuman(turnaroundHours)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[#18324B]/62">
+                  Sisa waktu sebelum batas pengiriman
+                </dt>
+                <dd className="font-medium text-[#18324B]">
+                  {formatHoursHuman(deadlineSlackHours)}
+                </dd>
+              </div>
+            </dl>
+            <p className="mt-2 text-[11px] text-[#18324B]/64">
+              Perkiraan durasi menggunakan jadwal perjalanan awal sebagai acuan.
+              Ini bukan data waktu tempuh aktual perjalanan balik.
+            </p>
           </div>
 
-          {/* Operational Risk Flags — strictly independent from AI score */}
-          <div className="rounded-xl border border-zinc-200/90 bg-white p-3.5 dark:border-zinc-800 dark:bg-zinc-950/30">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
-                Peringatan Risiko Operasional
-              </p>
-              {evaluatedRiskFlags && (
-                <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
-                  Flag v{rec.risk_flag_version || "1.0.0"} ·{" "}
-                  {rec.risk_flags.length} flag
-                </span>
-              )}
-            </div>
+          {/* 7. B. PEMERIKSAAN OPERASIONAL */}
+          <div className="pt-4">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#9A4B28]">
+              B. Pemeriksaan operasional
+            </p>
+            <h4 className="mt-0.5 text-sm font-bold text-[#18324B]">
+              Apa yang perlu diperhatikan?
+            </h4>
+            <p className="text-[11px] text-[#18324B]/68">
+              Apakah terdapat kondisi yang perlu diperhatikan sebelum peluang
+              digunakan? (Pemeriksaan aturan operasional terpisah dari skor AI)
+            </p>
 
             {!evaluatedRiskFlags ? (
-              <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
-                Informasi flag risiko tidak tersedia pada model ini (model v
-                {rec.model_version}).
+              <p className="mt-2.5 rounded-[4px] border border-[#18324B]/18 bg-[#ECE7DA]/65 px-3 py-2 text-xs text-[#18324B]/78">
+                Pemeriksaan peringatan operasional tidak tersedia pada versi
+                analisis ini.
               </p>
             ) : rec.risk_flags.length === 0 ? (
-              <p className="mt-2 inline-flex max-w-full items-center rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-medium whitespace-normal leading-snug text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-800">
-                Tidak ada peringatan risiko yang terdeteksi oleh evaluasi model
-                ini
+              <p className="mt-2.5 rounded-[4px] border border-[#18324B]/24 bg-[#18324B]/6 px-3 py-2 text-xs font-medium text-[#18324B]">
+                Tidak ada kondisi khusus yang perlu diperhatikan dari
+                pemeriksaan operasional.
               </p>
             ) : (
-              <div className="mt-2.5 flex min-w-0 flex-wrap gap-2">
+              <div className="mt-3 space-y-2">
                 {rec.risk_flags.map((flag, idx) => (
                   <OperationalRiskBadge
                     key={`${rec.recommendation_id}-${flag.code}-${idx}`}
                     flag={flag}
+                    showDescription
                   />
                 ))}
               </div>
@@ -194,57 +227,85 @@ export function BackhaulRecommendationCard({
           </div>
         </div>
 
-        {/* Right: Neutral AI Score Presentation & Actions */}
-        <div className="flex min-w-0 flex-col justify-between gap-4 rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-4 lg:col-span-4 dark:border-zinc-800 dark:bg-zinc-950/50">
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                Skor Kesesuaian AI
+        {/* Right Column: 3. A. PENILAIAN KECOCOKAN + 8. Tindakan pengguna */}
+        <div className="flex min-w-0 flex-col justify-between gap-5 border-t border-[#18324B]/14 bg-[#ECE7DA]/35 p-5 lg:col-span-5 lg:border-t-0">
+          <div className="space-y-3">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#18324B]">
+                A. Penilaian kecocokan
               </p>
-              <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
-                v{rec.model_version}
-              </span>
+              <p className="mt-0.5 text-xs text-[#18324B]/72">
+                Seberapa sesuai peluang ini menurut model Nexus Load?
+              </p>
             </div>
 
-            <p className="mt-2 font-mono text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-50">
-              {formatNormalizedScore(rec.opportunity_suitability_score)}
-            </p>
+            <div>
+              <p className="text-xs font-semibold text-[#18324B]/75">
+                Skor kecocokan
+              </p>
+              <div className="mt-1 flex items-baseline gap-2">
+                <span className="font-mono text-3xl font-bold tabular-nums text-[#18324B]">
+                  {formatSuitabilityScore100(rec.opportunity_suitability_score)}
+                </span>
+                <span className="text-sm font-medium text-[#18324B]/68">
+                  dari 100
+                </span>
+              </div>
 
-            {/* Neutral blue/slate progress indicator */}
-            <div
-              className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800"
-              aria-hidden="true"
-            >
               <div
-                className="h-full rounded-full bg-blue-600 dark:bg-blue-500"
-                style={{ width: `${scorePercentWidth}%` }}
-              />
+                className="mt-2 h-2 w-full overflow-hidden rounded-[2px] border border-[#18324B]/18 bg-[#FBF9F4]"
+                aria-hidden="true"
+              >
+                <div
+                  className="h-full bg-[#18324B]"
+                  style={{ width: `${scorePercentWidth}%` }}
+                />
+              </div>
             </div>
 
-            <p className="mt-2.5 text-[11px] leading-relaxed text-zinc-600 dark:text-zinc-400">
-              {rec.target_semantics === "simulated_operational_suitability"
-                ? "Berdasarkan simulated_operational_suitability dari dataset sintetis. Bukan probabilitas booking nyata maupun estimasi profit."
-                : "Skor kesesuaian peluang dari dataset sintetis. Bukan probabilitas booking nyata maupun jaminan keberhasilan."}
-            </p>
+            <div className="space-y-1.5 text-[11px] leading-relaxed text-[#18324B]/74">
+              <p>
+                Skor ini menunjukkan tingkat kecocokan peluang menurut model
+                Nexus Load. Skor yang lebih tinggi menunjukkan kecocokan yang
+                lebih baik dibanding kandidat lain pada versi model yang sama.
+              </p>
+              <p className="text-[#18324B]/64">
+                Dihitung menggunakan model yang dilatih dari data simulasi —
+                bukan probabilitas booking nyata dan bukan perkiraan keuntungan.
+              </p>
+            </div>
 
             {rec.warnings && rec.warnings.length > 0 && (
-              <div className="mt-2.5 rounded-lg border border-amber-200 bg-amber-50/70 px-2.5 py-2 text-[11px] text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300">
+              <ConsoleAlert tone="warning" className="text-xs">
                 {rec.warnings.join(" ")}
-              </div>
+              </ConsoleAlert>
             )}
           </div>
 
-          <div className="space-y-2 border-t border-zinc-200/80 pt-3.5 dark:border-zinc-800">
+          <div className="space-y-2.5 border-t border-[#18324B]/14 pt-4">
             <button
               type="button"
               onClick={() => onOpenDetail(rec)}
-              className="min-h-11 w-full cursor-pointer rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 sm:min-h-0 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+              className={`${consolePrimaryBtnClass} min-h-11 w-full text-xs sm:min-h-0`}
             >
-              Lihat Detail & Bukti Risiko
+              Lihat detail & alasan
             </button>
 
             {!isLocked && (
-              <div className="grid grid-cols-2 gap-2">
+              <div className="flex flex-wrap gap-2">
+                {rec.status === "suggested" && (
+                  <button
+                    type="button"
+                    disabled={isUpdatingStatus}
+                    onClick={() =>
+                      onQuickUpdateStatus(rec.recommendation_id, "viewed")
+                    }
+                    className={`${consoleSecondaryBtnClass} min-h-11 flex-1 text-xs sm:min-h-0`}
+                  >
+                    Tandai sudah dilihat
+                  </button>
+                )}
+
                 {rec.status !== "accepted" && (
                   <button
                     type="button"
@@ -252,9 +313,9 @@ export function BackhaulRecommendationCard({
                     onClick={() =>
                       onQuickUpdateStatus(rec.recommendation_id, "accepted")
                     }
-                    className="min-h-11 cursor-pointer rounded-xl border border-emerald-300 bg-emerald-50 px-2.5 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-0 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-950/70"
+                    className="min-h-11 flex-1 cursor-pointer rounded-[6px] border border-[#C8754D] bg-[#C8754D] px-3 py-2 text-xs font-semibold text-[#FBF9F4] transition-colors hover:bg-[#B3623B] disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-0"
                   >
-                    Tandai Diterima
+                    Saya tertarik
                   </button>
                 )}
 
@@ -264,8 +325,8 @@ export function BackhaulRecommendationCard({
                   onClick={() =>
                     onQuickUpdateStatus(rec.recommendation_id, "dismissed")
                   }
-                  className={`min-h-11 cursor-pointer rounded-xl border border-zinc-300 bg-white px-2.5 py-2 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-0 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 ${
-                    rec.status === "accepted" ? "col-span-2" : ""
+                  className={`${consoleSecondaryBtnClass} min-h-11 px-3 py-2 text-xs sm:min-h-0 ${
+                    rec.status === "accepted" ? "w-full" : ""
                   }`}
                 >
                   Abaikan
@@ -273,10 +334,28 @@ export function BackhaulRecommendationCard({
               </div>
             )}
 
-            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-              {isLocked
-                ? `Status '${rec.status}' terkunci dan tidak dapat diubah.`
-                : "Diperbarui: " + formatBackhaulDateTime(rec.generated_at)}
+            <p className="text-[11px] leading-relaxed text-[#18324B]/68">
+              {isLocked ? (
+                <>
+                  Status{" "}
+                  <strong>
+                    {formatRecommendationStatusHuman(rec.status).toLowerCase()}
+                  </strong>{" "}
+                  sudah dikunci oleh sistem dan tidak dapat diubah lagi.
+                </>
+              ) : (
+                <>
+                  Menandai tertarik belum membuat booking. Untuk melanjutkan
+                  transaksi, proses booking dilakukan melalui{" "}
+                  <Link
+                    href="/dashboard/bookings"
+                    className="font-semibold text-[#18324B] underline hover:text-[#9A4B28]"
+                  >
+                    menu Booking
+                  </Link>
+                  .
+                </>
+              )}
             </p>
           </div>
         </div>

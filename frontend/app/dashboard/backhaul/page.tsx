@@ -3,21 +3,21 @@ import type { Metadata } from "next";
 import { BackhaulOpportunitiesContent } from "@/components/BackhaulOpportunitiesContent";
 
 export const metadata: Metadata = {
-  title: "Peluang Backhaul AI — Nexus Load",
+  title: "Peluang Muatan Balik — Nexus Load",
   description:
-    "Pindai, tinjau skor kesesuaian AI, dan evaluasi peringatan risiko operasional untuk peluang muatan kembali armada Anda.",
+    "Temukan muatan pengisi untuk rute kembali armada Anda beserta penilaian kecocokan dan pemeriksaan kondisi operasional.",
 };
 
 export default function BackhaulOpportunitiesPage() {
   return (
     <Suspense
       fallback={
-        <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
-          <div className="rounded-2xl border border-zinc-200 bg-white p-8 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-            <div className="h-6 w-56 animate-pulse rounded bg-zinc-200 dark:bg-zinc-800" />
-            <div className="mt-4 h-4 w-80 animate-pulse rounded bg-zinc-100 dark:bg-zinc-800/70" />
+        <div className="flex min-h-[50vh] items-center justify-center py-12">
+          <div className="flex items-center gap-3 rounded-[6px] border border-[#18324B]/18 bg-[#FBF9F4] px-5 py-3.5 text-sm font-medium text-[#18324B]">
+            <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#18324B] border-t-transparent" />
+            Memuat peluang muatan balik...
           </div>
-        </main>
+        </div>
       }
     >
       <BackhaulOpportunitiesContent />

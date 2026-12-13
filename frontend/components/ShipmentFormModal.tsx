@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { X } from "lucide-react";
 import {
   ALL_CARGO_CATEGORY_OPTIONS,
   STANDARD_CARGO_CATEGORIES,
@@ -8,6 +9,13 @@ import {
   updateCompanyShipment,
   type ShipmentRecord,
 } from "@/lib/api/shipments";
+import {
+  ConsoleAlert,
+  consoleAccentBtnClass,
+  consoleInputClass,
+  consoleSecondaryBtnClass,
+  consoleSelectClass,
+} from "@/components/ConsolePrimitives";
 
 interface ShipmentFormModalProps {
   mode: "create" | "edit";
@@ -106,7 +114,9 @@ export function ShipmentFormModal({
       Number.isNaN(deadlineDate.getTime()) ||
       deadlineDate.getTime() <= pickupDate.getTime()
     ) {
-      setErrorMessage("Deadline pengiriman harus lebih lambat dari jadwal pickup.");
+      setErrorMessage(
+        "Deadline pengiriman harus lebih lambat dari jadwal pickup."
+      );
       return;
     }
 
@@ -161,103 +171,130 @@ export function ShipmentFormModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-      <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="flex items-start justify-between gap-4">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2133]/70 p-4"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-[6px] border border-[#18324B]/25 bg-[#FBF9F4] p-6">
+        <div className="flex items-start justify-between gap-4 border-b border-[#18324B]/14 pb-4">
           <div>
-            <h2 className="text-lg font-bold text-zinc-950 dark:text-zinc-50">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#9A4B28]">
+              Permintaan Muatan
+            </p>
+            <h2 className="mt-0.5 text-lg font-bold text-[#18324B]">
               {mode === "edit"
                 ? "Edit Permintaan Pengiriman (Open)"
                 : "Buat Permintaan Pengiriman Baru"}
             </h2>
-            <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
-              Permintaan akan disimpan dengan status <strong>open</strong>.
-              Satu permintaan pengiriman akan dipenuhi oleh satu booking penuh.
+            <p className="mt-1 text-xs text-[#18324B]/70">
+              Permintaan akan disimpan dengan status{" "}
+              <strong className="font-semibold">open</strong>. Satu permintaan
+              pengiriman akan dipenuhi oleh satu booking penuh.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg px-2.5 py-1 text-sm text-zinc-500 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+            className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-[6px] border border-[#18324B]/18 text-[#18324B]/70 transition-colors hover:bg-[#ECE7DA] hover:text-[#18324B] sm:min-h-8 sm:min-w-8"
+            aria-label="Tutup modal"
           >
-            ✕
+            <X className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
           {errorMessage && (
-            <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
-              {errorMessage}
-            </div>
+            <ConsoleAlert tone="error">{errorMessage}</ConsoleAlert>
           )}
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                Lokasi Asal <span className="text-red-500">*</span>
+              <label
+                htmlFor="shipment-origin"
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
+              >
+                Lokasi Asal <span className="text-[#8C3318]">*</span>
               </label>
               <input
+                id="shipment-origin"
                 type="text"
                 required
                 value={originLocation}
                 onChange={(e) => setOriginLocation(e.target.value)}
                 placeholder="Contoh: Kawasan Industri Cikarang"
-                className="w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 outline-none focus:border-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+                className={consoleInputClass}
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                Lokasi Tujuan <span className="text-red-500">*</span>
+              <label
+                htmlFor="shipment-destination"
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
+              >
+                Lokasi Tujuan <span className="text-[#8C3318]">*</span>
               </label>
               <input
+                id="shipment-destination"
                 type="text"
                 required
                 value={destinationLocation}
                 onChange={(e) => setDestinationLocation(e.target.value)}
                 placeholder="Contoh: Gudang Pelabuhan Tanjung Perak, Surabaya"
-                className="w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 outline-none focus:border-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+                className={consoleInputClass}
               />
             </div>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                Jadwal Pickup <span className="text-red-500">*</span>
+              <label
+                htmlFor="shipment-pickup"
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
+              >
+                Jadwal Pickup <span className="text-[#8C3318]">*</span>
               </label>
               <input
+                id="shipment-pickup"
                 type="datetime-local"
                 required
                 value={pickupScheduledAt}
                 onChange={(e) => setPickupScheduledAt(e.target.value)}
-                className="w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 outline-none focus:border-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+                className={`${consoleInputClass} font-mono`}
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                Deadline Pengiriman <span className="text-red-500">*</span>
+              <label
+                htmlFor="shipment-deadline"
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
+              >
+                Deadline Pengiriman <span className="text-[#8C3318]">*</span>
               </label>
               <input
+                id="shipment-deadline"
                 type="datetime-local"
                 required
                 value={deliveryDeadlineAt}
                 onChange={(e) => setDeliveryDeadlineAt(e.target.value)}
-                className="w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 outline-none focus:border-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+                className={`${consoleInputClass} font-mono`}
               />
             </div>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                Kategori / Jenis Barang <span className="text-red-500">*</span>
+              <label
+                htmlFor="shipment-category"
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
+              >
+                Kategori / Jenis Barang <span className="text-[#8C3318]">*</span>
               </label>
               <select
+                id="shipment-category"
                 value={selectedCategory}
                 onChange={(e) => setSelectedCategory(e.target.value)}
-                className="w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 outline-none focus:border-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+                className={`${consoleSelectClass} w-full`}
               >
                 {ALL_CARGO_CATEGORY_OPTIONS.map((category) => (
                   <option key={category} value={category}>
@@ -268,43 +305,55 @@ export function ShipmentFormModal({
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              <label
+                htmlFor="shipment-vehicle-type"
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
+              >
                 Jenis Kendaraan Diperlukan (Opsional)
               </label>
               <input
+                id="shipment-vehicle-type"
                 type="text"
                 value={requiredVehicleType}
                 onChange={(e) => setRequiredVehicleType(e.target.value)}
                 placeholder="Contoh: Wingbox / Reefer / CDD Box"
                 maxLength={50}
-                className="w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 outline-none focus:border-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+                className={consoleInputClass}
               />
             </div>
           </div>
 
           {selectedCategory === "Others" && (
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              <label
+                htmlFor="shipment-custom-cargo"
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
+              >
                 Kategori Barang Manual (Opsional — kosongkan untuk simpan sebagai{" "}
-                <span className="font-semibold">Others</span>)
+                <span className="font-mono">Others</span>)
               </label>
               <input
+                id="shipment-custom-cargo"
                 type="text"
                 value={customCargoType}
                 onChange={(e) => setCustomCargoType(e.target.value)}
                 placeholder="Masukkan jenis barang spesifik (mis. Farmasi, Tekstil)..."
                 maxLength={100}
-                className="w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 outline-none focus:border-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+                className={consoleInputClass}
               />
             </div>
           )}
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                Berat Muatan (kg) <span className="text-red-500">*</span>
+              <label
+                htmlFor="shipment-weight"
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
+              >
+                Berat Muatan (kg) <span className="text-[#8C3318]">*</span>
               </label>
               <input
+                id="shipment-weight"
                 type="number"
                 required
                 step="0.01"
@@ -312,15 +361,19 @@ export function ShipmentFormModal({
                 value={weightKg}
                 onChange={(e) => setWeightKg(e.target.value)}
                 placeholder="Contoh: 2500"
-                className="w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 outline-none focus:border-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+                className={`${consoleInputClass} font-mono`}
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                Volume Muatan (m³) <span className="text-red-500">*</span>
+              <label
+                htmlFor="shipment-volume"
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
+              >
+                Volume Muatan (m³) <span className="text-[#8C3318]">*</span>
               </label>
               <input
+                id="shipment-volume"
                 type="number"
                 required
                 step="0.001"
@@ -328,37 +381,41 @@ export function ShipmentFormModal({
                 value={volumeM3}
                 onChange={(e) => setVolumeM3(e.target.value)}
                 placeholder="Contoh: 12.5"
-                className="w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 outline-none focus:border-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+                className={`${consoleInputClass} font-mono`}
               />
             </div>
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+            <label
+              htmlFor="shipment-notes"
+              className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.04em] text-[#18324B]"
+            >
               Catatan Tambahan (Opsional)
             </label>
             <textarea
+              id="shipment-notes"
               rows={3}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Contoh: Butuh forklift saat bongkar, suhu penyimpanan 2-8°C..."
-              className="w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 outline-none focus:border-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+              className={`${consoleInputClass} min-h-20`}
             />
           </div>
 
-          <div className="flex justify-end gap-2.5 pt-2">
+          <div className="flex flex-col-reverse gap-3 border-t border-[#18324B]/14 pt-4 sm:flex-row sm:justify-end">
             <button
               type="button"
               onClick={onClose}
               disabled={submitting}
-              className="rounded-xl border border-zinc-300 px-4 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-60 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              className={consoleSecondaryBtnClass}
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="rounded-xl bg-blue-600 px-5 py-2 text-xs font-semibold text-white transition hover:bg-blue-700 disabled:opacity-60"
+              className={consoleAccentBtnClass}
             >
               {submitting
                 ? "Menyimpan..."

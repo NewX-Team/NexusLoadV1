@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { FileImage, X } from "lucide-react";
 import { openAuthorizedDocument } from "@/lib/api/company";
 import {
   cancelCompanyTrip,
@@ -11,6 +12,12 @@ import {
 } from "@/lib/api/trips";
 import { InspectionStatusBadge } from "@/components/VehicleStatusBadges";
 import { ReportTypeBadge, TripStatusBadge } from "@/components/TripStatusBadge";
+import {
+  ConsoleAlert,
+  consoleAccentBtnClass,
+  consoleDangerBtnClass,
+  consoleSecondaryBtnClass,
+} from "@/components/ConsolePrimitives";
 
 interface TripDetailModalProps {
   tripId: string;
@@ -98,19 +105,19 @@ export function TripDetailModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2133]/70 p-4"
       role="dialog"
       aria-modal="true"
     >
-      <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="flex items-start justify-between gap-4 border-b border-zinc-100 pb-4 dark:border-zinc-800">
-          <div>
+      <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-[6px] border border-[#18324B]/25 bg-[#FBF9F4] p-6">
+        <div className="flex items-start justify-between gap-4 border-b border-[#18324B]/14 pb-4">
+          <div className="min-w-0">
             <TripStatusBadge status={trip.status} />
-            <h2 className="mt-2 text-xl font-bold text-zinc-950 dark:text-zinc-50">
+            <h2 className="mt-2 text-xl font-bold text-[#18324B]">
               {trip.origin_location} → {trip.destination_location}
             </h2>
             {(trip.origin_address || trip.destination_address) && (
-              <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+              <p className="mt-1 text-xs text-[#18324B]/68">
                 {trip.origin_address || "-"} → {trip.destination_address || "-"}
               </p>
             )}
@@ -119,45 +126,33 @@ export function TripDetailModal({
           <button
             type="button"
             onClick={onClose}
-            className="cursor-pointer rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800"
+            className="flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-[6px] border border-[#18324B]/18 text-[#18324B]/70 transition-colors hover:bg-[#ECE7DA] hover:text-[#18324B] sm:min-h-8 sm:min-w-8"
             aria-label="Tutup modal"
           >
-            ✕
+            <X className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
           </button>
         </div>
 
         <div className="mt-5 space-y-5">
-          {actionError && (
-            <div
-              role="alert"
-              className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900/70 dark:bg-rose-950/50 dark:text-rose-300"
-            >
-              {actionError}
-            </div>
-          )}
+          {actionError && <ConsoleAlert tone="error">{actionError}</ConsoleAlert>}
 
           {actionSuccess && (
-            <div
-              role="status"
-              className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/50 dark:text-emerald-300"
-            >
-              {actionSuccess}
-            </div>
+            <ConsoleAlert tone="success">{actionSuccess}</ConsoleAlert>
           )}
 
           {inspectionWarning && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-200">
+            <ConsoleAlert tone="warning" className="text-xs">
               {inspectionWarning}
-            </div>
+            </ConsoleAlert>
           )}
 
-          <dl className="grid grid-cols-1 gap-4 rounded-xl border border-zinc-200 bg-zinc-50 p-4 sm:grid-cols-2 dark:border-zinc-800 dark:bg-zinc-950/60">
+          <dl className="grid grid-cols-1 gap-4 rounded-[6px] border border-[#18324B]/16 bg-[#ECE7DA]/45 p-4 sm:grid-cols-2">
             <div>
-              <dt className="text-xs text-zinc-500 dark:text-zinc-400">
+              <dt className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#18324B]/60">
                 Kendaraan & Inspeksi
               </dt>
               <dd className="mt-1 space-y-1.5">
-                <div className="font-mono text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                <div className="font-mono text-sm font-semibold text-[#18324B]">
                   {trip.vehicle?.plate_number} ({trip.vehicle?.vehicle_type})
                 </div>
                 {trip.vehicle && (
@@ -169,10 +164,10 @@ export function TripDetailModal({
             </div>
 
             <div>
-              <dt className="text-xs text-zinc-500 dark:text-zinc-400">
+              <dt className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#18324B]/60">
                 Pengemudi Ditugaskan
               </dt>
-              <dd className="mt-1 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+              <dd className="mt-1 text-sm font-semibold text-[#18324B]">
                 {trip.driver
                   ? `${trip.driver.full_name} (${trip.driver.license_number})`
                   : "Belum ditugaskan"}
@@ -180,10 +175,10 @@ export function TripDetailModal({
             </div>
 
             <div>
-              <dt className="text-xs text-zinc-500 dark:text-zinc-400">
+              <dt className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#18324B]/60">
                 Jadwal Rencana
               </dt>
-              <dd className="mt-1 text-xs text-zinc-800 dark:text-zinc-200">
+              <dd className="mt-1 font-mono text-xs text-[#18324B]/82">
                 Berangkat:{" "}
                 {new Date(trip.planned_departure_at).toLocaleString("id-ID")}
                 <br />
@@ -193,10 +188,10 @@ export function TripDetailModal({
             </div>
 
             <div>
-              <dt className="text-xs text-zinc-500 dark:text-zinc-400">
+              <dt className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#18324B]/60">
                 Waktu Aktual
               </dt>
-              <dd className="mt-1 text-xs text-zinc-800 dark:text-zinc-200">
+              <dd className="mt-1 font-mono text-xs text-[#18324B]/82">
                 Berangkat:{" "}
                 {trip.actual_departure_at
                   ? new Date(trip.actual_departure_at).toLocaleString("id-ID")
@@ -210,58 +205,58 @@ export function TripDetailModal({
             </div>
 
             <div>
-              <dt className="text-xs text-zinc-500 dark:text-zinc-400">
+              <dt className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#18324B]/60">
                 Kapasitas Ditawarkan
               </dt>
-              <dd className="mt-1 font-mono text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                {trip.offered_weight_kg.toLocaleString("id-ID")} kg /{" "}
+              <dd className="mt-1 font-mono text-sm font-semibold text-[#18324B]">
+                {trip.offered_weight_kg.toLocaleString("id-ID")} kg ·{" "}
                 {trip.offered_volume_m3.toLocaleString("id-ID")} m³
               </dd>
             </div>
 
             <div>
-              <dt className="text-xs text-zinc-500 dark:text-zinc-400">
+              <dt className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#18324B]/60">
                 Batas Maks. Kendaraan
               </dt>
-              <dd className="mt-1 font-mono text-xs text-zinc-700 dark:text-zinc-300">
+              <dd className="mt-1 font-mono text-xs text-[#18324B]/75">
                 {trip.vehicle
-                  ? `${trip.vehicle.max_weight_kg.toLocaleString("id-ID")} kg / ${trip.vehicle.max_volume_m3.toLocaleString("id-ID")} m³`
+                  ? `${trip.vehicle.max_weight_kg.toLocaleString("id-ID")} kg · ${trip.vehicle.max_volume_m3.toLocaleString("id-ID")} m³`
                   : "-"}
               </dd>
             </div>
           </dl>
 
           <div className="space-y-3">
-            <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+            <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-[#18324B]">
               Laporan Pengemudi ({reports.length})
             </h3>
 
             {isLoadingDetail ? (
-              <p className="text-xs text-zinc-500">Memuat laporan...</p>
+              <p className="text-xs text-[#18324B]/65">Memuat laporan...</p>
             ) : reports.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-zinc-200 p-4 text-center text-xs text-zinc-500 dark:border-zinc-800">
+              <p className="rounded-[6px] border border-dashed border-[#18324B]/22 bg-[#F4F1E8]/60 p-4 text-center text-xs text-[#18324B]/65">
                 Belum ada laporan perjalanan dari pengemudi.
               </p>
             ) : (
-              <div className="space-y-2.5">
+              <div className="divide-y divide-[#18324B]/12 overflow-hidden rounded-[6px] border border-[#18324B]/16 bg-[#FBF9F4]">
                 {reports.map((report) => (
                   <div
                     key={report.id}
-                    className="flex flex-col gap-3 rounded-xl border border-zinc-200 p-3.5 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800"
+                    className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <ReportTypeBadge type={report.report_type} />
-                        <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                        <span className="text-xs font-semibold text-[#18324B]">
                           {report.reported_location}
                         </span>
                       </div>
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                      <p className="font-mono text-xs text-[#18324B]/65">
                         {new Date(report.reported_at).toLocaleString("id-ID")}
-                        {report.driver_name ? ` • ${report.driver_name}` : ""}
+                        {report.driver_name ? ` · ${report.driver_name}` : ""}
                       </p>
                       {report.description && (
-                        <p className="text-xs text-zinc-700 dark:text-zinc-300">
+                        <p className="text-xs text-[#18324B]/85">
                           {report.description}
                         </p>
                       )}
@@ -279,8 +274,13 @@ export function TripDetailModal({
                             }
                           )
                         }
-                        className="shrink-0 cursor-pointer rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200"
+                        className={consoleSecondaryBtnClass}
                       >
+                        <FileImage
+                          className="h-3.5 w-3.5"
+                          strokeWidth={1.8}
+                          aria-hidden="true"
+                        />
                         Lihat Foto Bukti
                       </button>
                     )}
@@ -290,11 +290,11 @@ export function TripDetailModal({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 pt-4 dark:border-zinc-800">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#18324B]/14 pt-4">
             <button
               type="button"
               onClick={onClose}
-              className="cursor-pointer rounded-xl border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300"
+              className={consoleSecondaryBtnClass}
             >
               Tutup
             </button>
@@ -305,7 +305,7 @@ export function TripDetailModal({
                   type="button"
                   disabled={isProcessing}
                   onClick={() => void handleCancel()}
-                  className="cursor-pointer rounded-xl border border-rose-300 bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-60 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300"
+                  className={consoleDangerBtnClass}
                 >
                   Batalkan Trip
                 </button>
@@ -317,7 +317,7 @@ export function TripDetailModal({
                     type="button"
                     disabled={isProcessing}
                     onClick={() => onEdit(trip)}
-                    className="cursor-pointer rounded-xl border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-800 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200"
+                    className={consoleSecondaryBtnClass}
                   >
                     Edit Draft
                   </button>
@@ -331,7 +331,7 @@ export function TripDetailModal({
                         : undefined
                     }
                     onClick={() => void handlePublish()}
-                    className="cursor-pointer rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    className={consoleAccentBtnClass}
                   >
                     {isProcessing ? "Memproses..." : "Publikasikan"}
                   </button>
