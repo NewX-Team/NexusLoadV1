@@ -1,8 +1,12 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { AuthTransitionLink } from "@/components/AuthTransitionContext";
+import {
+  AuthPasswordInput,
+  getAuthInputClassName,
+} from "@/components/AuthPasswordInput";
 import {
   fetchCurrentUser,
   loginUser,
@@ -28,17 +32,30 @@ export function LoginForm() {
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
 
+  const [identifierError, setIdentifierError] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isSubmitting) return;
+
     setErrorMessage(null);
     setStatusMessage(null);
 
     const trimmedIdentifier = identifier.trim();
-    if (!trimmedIdentifier || !password) {
+    const nextIdentifierError = !trimmedIdentifier
+      ? "Username atau email wajib diisi."
+      : null;
+    const nextPasswordError = !password ? "Password wajib diisi." : null;
+
+    setIdentifierError(nextIdentifierError);
+    setPasswordError(nextPasswordError);
+
+    if (nextIdentifierError || nextPasswordError) {
       setErrorMessage("Username atau email dan password wajib diisi.");
       return;
     }
@@ -79,17 +96,23 @@ export function LoginForm() {
       {isJustRegistered && !errorMessage && (
         <div
           role="status"
-          className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/50 dark:text-emerald-300"
+          className="flex items-start gap-3 rounded-lg border border-[#18324B]/25 bg-[#ECE7DA] px-4 py-3 text-sm text-[#18324B]"
         >
-          Akun perusahaan berhasil didaftarkan. Silakan masuk menggunakan username
-          atau email dan password Anda.
+          <span
+            className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[#C8754D]"
+            aria-hidden="true"
+          />
+          <span>
+            Akun perusahaan berhasil didaftarkan. Silakan masuk menggunakan
+            username atau email dan password Anda.
+          </span>
         </div>
       )}
 
       {errorMessage && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900/70 dark:bg-rose-950/50 dark:text-rose-300"
+          className="rounded-lg border border-[#9E3E1F]/40 bg-[#C8754D]/12 px-4 py-3 text-sm font-medium text-[#7C2D12]"
         >
           {errorMessage}
         </div>
@@ -98,7 +121,7 @@ export function LoginForm() {
       {statusMessage && (
         <div
           role="status"
-          className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-700 dark:border-sky-900/70 dark:bg-sky-950/50 dark:text-sky-300"
+          className="rounded-lg border border-[#18324B]/25 bg-[#18324B]/8 px-4 py-3 text-sm font-medium text-[#18324B]"
         >
           {statusMessage}
         </div>
@@ -108,7 +131,7 @@ export function LoginForm() {
         <div>
           <label
             htmlFor="login-identifier"
-            className="block text-sm font-medium text-zinc-800 dark:text-zinc-200"
+            className="block text-sm font-semibold text-[#18324B]"
           >
             Username atau Email
           </label>
@@ -119,55 +142,82 @@ export function LoginForm() {
             autoComplete="username"
             required
             disabled={isSubmitting}
+            aria-invalid={Boolean(identifierError)}
+            aria-describedby={
+              identifierError ? "login-identifier-error" : "login-identifier-hint"
+            }
             value={identifier}
-            onChange={(e) => setIdentifier(e.target.value)}
+            onChange={(e) => {
+              setIdentifier(e.target.value);
+              if (identifierError) setIdentifierError(null);
+            }}
             placeholder="username atau admin@perusahaan.co.id"
-            className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+            className={`mt-1.5 ${getAuthInputClassName(Boolean(identifierError))}`}
           />
+          {identifierError ? (
+            <p
+              id="login-identifier-error"
+              className="mt-1.5 text-xs font-medium text-[#8C3318]"
+            >
+              {identifierError}
+            </p>
+          ) : (
+            <p
+              id="login-identifier-hint"
+              className="mt-1.5 text-xs text-[#18324B]/60"
+            >
+              Masuk dengan username atau email yang terdaftar.
+            </p>
+          )}
         </div>
 
-        <div>
-          <label
-            htmlFor="login-password"
-            className="block text-sm font-medium text-zinc-800 dark:text-zinc-200"
-          >
-            Password
-          </label>
-          <input
-            id="login-password"
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            required
-            disabled={isSubmitting}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Masukkan password"
-            className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
-          />
-        </div>
+        <AuthPasswordInput
+          id="login-password"
+          name="password"
+          label="Password"
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => {
+            setPassword(e.target.value);
+            if (passwordError) setPasswordError(null);
+          }}
+          placeholder="Masukkan password"
+          disabled={isSubmitting}
+          error={passwordError}
+        />
 
         <button
           type="submit"
           disabled={isSubmitting}
-          className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+          className="mt-2 inline-flex min-h-12 w-full cursor-pointer items-center justify-center gap-2.5 rounded-lg bg-[#18324B] px-5 py-3 text-sm font-semibold text-[#F4F1E8] transition-colors hover:bg-[#102336] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8754D] disabled:cursor-not-allowed disabled:opacity-65"
         >
           {isSubmitting && (
-            <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+            <span
+              className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#F4F1E8] border-t-transparent"
+              aria-hidden="true"
+            />
           )}
-          {isSubmitting ? "Memproses Login..." : "Masuk"}
+          <span>{isSubmitting ? "Memproses Login..." : "Masuk"}</span>
         </button>
       </form>
 
-      <p className="text-center text-sm text-zinc-600 dark:text-zinc-400">
-        Belum punya akun perusahaan?{" "}
-        <Link
-          href="/register"
-          className="font-semibold text-blue-600 hover:underline dark:text-blue-400"
-        >
-          Daftar sekarang
-        </Link>
-      </p>
+      <div className="space-y-3 border-t border-[#18324B]/14 pt-5">
+        <p className="text-sm text-[#18324B]/80">
+          Belum punya akun perusahaan?{" "}
+          <AuthTransitionLink
+            href="/register"
+            className="font-semibold text-[#9A4B28] underline decoration-[#C8754D]/60 underline-offset-4 transition-colors hover:text-[#18324B] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8754D]"
+          >
+            Daftar sekarang
+          </AuthTransitionLink>
+        </p>
+
+        <p className="text-xs leading-relaxed text-[#18324B]/62">
+          Akun Pengemudi didaftarkan oleh perusahaan pengelola melalui dashboard
+          internal dan masuk melalui halaman ini menggunakan kredensial yang
+          diberikan.
+        </p>
+      </div>
     </div>
   );
 }
