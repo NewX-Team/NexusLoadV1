@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { ClipboardCheck, ShieldAlert, X } from "lucide-react";
 import {
   fetchAdminVehicleInspections,
   recordAdminVehicleInspection,
@@ -12,45 +13,53 @@ import type {
   VehicleRecord,
 } from "@/lib/api/vehicles";
 import {
+  OFFICIAL_INSPECTION_OPTIONS,
+  formatAdminDate,
+  formatAdminDateTime,
+  formatInspectionStatusAdmin,
+} from "@/lib/admin/humanize";
+import {
   InspectionStatusBadge,
   OperationalStatusBadge,
 } from "@/components/VehicleStatusBadges";
+import {
+  ConsoleAlert,
+  consoleAccentBtnClass,
+  consoleDangerBtnClass,
+  consoleInputClass,
+  consolePrimaryBtnClass,
+  consoleSecondaryBtnClass,
+  consoleSelectClass,
+} from "@/components/ConsolePrimitives";
 
 interface AdminVehicleInspectionModalProps {
-  initialVehicle: AdminCompanyVehicle;
   companyName: string;
+  vehicle: AdminCompanyVehicle;
   onClose: () => void;
-  onInspectionRecorded: () => Promise<void> | void;
+  onInspectionRecorded: (updatedVehicle: VehicleRecord) => void;
 }
 
-function getTodayDateInputValue(): string {
+function getTodayDateString(): string {
   const now = new Date();
-  const yyyy = now.getFullYear();
-  const mm = String(now.getMonth() + 1).padStart(2, "0");
-  const dd = String(now.getDate()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd}`;
-}
-
-function formatInspectionDate(value?: string | null): string {
-  if (!value) return "-";
-  const parsed = new Date(`${value}T00:00:00`);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleDateString("id-ID", { dateStyle: "medium" });
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
 export function AdminVehicleInspectionModal({
-  initialVehicle,
   companyName,
+  vehicle,
   onClose,
   onInspectionRecorded,
 }: AdminVehicleInspectionModalProps) {
-  const [vehicle, setVehicle] = useState<VehicleRecord>(initialVehicle);
+  const [currentVehicle, setCurrentVehicle] = useState<VehicleRecord>(vehicle);
   const [inspections, setInspections] = useState<VehicleInspectionRecord[]>([]);
   const [isLoadingHistory, setIsLoadingHistory] = useState(true);
   const [historyError, setHistoryError] = useState<string | null>(null);
 
-  const [inspectionDate, setInspectionDate] = useState<string>(() =>
-    getTodayDateInputValue()
+  const [inspectionDate, setInspectionDate] = useState<string>(
+    getTodayDateString
   );
   const [conditionStatus, setConditionStatus] =
     useState<OfficialVehicleInspectionResult>("fit");
@@ -59,379 +68,494 @@ export function AdminVehicleInspectionModal({
   const [nextInspectionDate, setNextInspectionDate] = useState("");
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [confirmUnroadworthy, setConfirmUnroadworthy] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
 
   const loadHistory = useCallback(
     async (signal?: AbortSignal) => {
-      setIsLoadingHistory(true);
       setHistoryError(null);
-      const res = await fetchAdminVehicleInspections(initialVehicle.id, signal);
+      const res = await fetchAdminVehicleInspections(vehicle.id, signal);
       if (signal?.aborted) return;
 
-      setIsLoadingHistory(false);
       if (!res.ok) {
         setHistoryError(res.message);
+        setIsLoadingHistory(false);
         return;
       }
 
-      setVehicle(res.data.vehicle);
+      setCurrentVehicle(res.data.vehicle);
       setInspections(res.data.inspections);
+      setIsLoadingHistory(false);
     },
-    [initialVehicle.id]
+    [vehicle.id]
   );
 
   useEffect(() => {
     const controller = new AbortController();
-
-    async function loadInitialHistory() {
-      const res = await fetchAdminVehicleInspections(
-        initialVehicle.id,
-        controller.signal
-      );
+    fetchAdminVehicleInspections(vehicle.id, controller.signal).then((res) => {
       if (controller.signal.aborted) return;
-
-      setIsLoadingHistory(false);
       if (!res.ok) {
         setHistoryError(res.message);
+        setIsLoadingHistory(false);
         return;
       }
-
-      setVehicle(res.data.vehicle);
+      setCurrentVehicle(res.data.vehicle);
       setInspections(res.data.inspections);
-    }
-
-    void loadInitialHistory();
+      setIsLoadingHistory(false);
+    });
     return () => controller.abort();
-  }, [initialVehicle.id]);
+  }, [vehicle.id]);
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (isSubmitting) return;
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape" && !isSubmitting) {
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose, isSubmitting]);
 
+  function validateForm(): string | null {
+    if (!inspectionDate.trim()) {
+      return "Tanggal inspeksi wajib diisi.";
+    }
+    if (nextInspectionDate.trim() && nextInspectionDate < inspectionDate) {
+      return "Tanggal inspeksi berikutnya tidak boleh lebih awal dari tanggal inspeksi saat ini.";
+    }
+    return null;
+  }
+
+  async function submitInspectionRecord() {
     setSubmitError(null);
     setSubmitSuccess(null);
 
-    if (!inspectionDate.trim()) {
-      setSubmitError("Tanggal inspeksi wajib diisi.");
-      return;
-    }
-
-    if (
-      nextInspectionDate.trim() &&
-      nextInspectionDate.trim() < inspectionDate.trim()
-    ) {
-      setSubmitError(
-        "Tanggal inspeksi berikutnya tidak boleh lebih awal dari tanggal inspeksi."
-      );
+    const validationError = validateForm();
+    if (validationError) {
+      setSubmitError(validationError);
       return;
     }
 
     setIsSubmitting(true);
-    const res = await recordAdminVehicleInspection(initialVehicle.id, {
-      inspection_date: inspectionDate.trim(),
-      condition_status: conditionStatus,
-      findings: findings.trim() || undefined,
-      recommended_action: recommendedAction.trim() || undefined,
-      next_inspection_date: nextInspectionDate.trim() || undefined,
-    });
+    try {
+      const res = await recordAdminVehicleInspection(vehicle.id, {
+        inspection_date: inspectionDate,
+        condition_status: conditionStatus,
+        findings: findings.trim() || undefined,
+        recommended_action: recommendedAction.trim() || undefined,
+        next_inspection_date: nextInspectionDate.trim() || undefined,
+      });
 
-    if (!res.ok) {
+      if (!res.ok) {
+        setSubmitError(res.message);
+        return;
+      }
+
+      setCurrentVehicle(res.data.vehicle);
+      setInspections((prev) => [res.data.inspection, ...prev]);
+      setSubmitSuccess(
+        `Inspeksi resmi kendaraan ${res.data.vehicle.plate_number} berhasil dicatat dan kondisi inspeksi diperbarui.`
+      );
+      setFindings("");
+      setRecommendedAction("");
+      setNextInspectionDate("");
+      setConfirmUnroadworthy(false);
+      onInspectionRecorded(res.data.vehicle);
+    } finally {
       setIsSubmitting(false);
-      setSubmitError(res.message);
+    }
+  }
+
+  function handleFormSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSubmitError(null);
+
+    const validationError = validateForm();
+    if (validationError) {
+      setSubmitError(validationError);
       return;
     }
 
-    setIsSubmitting(false);
-    setVehicle(res.data.vehicle);
-    setFindings("");
-    setRecommendedAction("");
-    setNextInspectionDate("");
+    if (conditionStatus === "not_roadworthy" && !confirmUnroadworthy) {
+      setConfirmUnroadworthy(true);
+      return;
+    }
 
-    const noteSuffix = res.data.operational_status_note
-      ? ` (${res.data.operational_status_note})`
-      : "";
-    setSubmitSuccess(
-      `Hasil inspeksi '${res.data.inspection.condition_status}' berhasil dicatat dan status kendaraan diperbarui.${noteSuffix}`
-    );
-
-    await Promise.all([loadHistory(), Promise.resolve(onInspectionRecorded())]);
+    void submitInspectionRecord();
   }
+
+  const selectedOptionMeta =
+    OFFICIAL_INSPECTION_OPTIONS.find((opt) => opt.value === conditionStatus) ??
+    OFFICIAL_INSPECTION_OPTIONS[0];
+  const currentInspectionMeta = formatInspectionStatusAdmin(
+    currentVehicle.inspection_status
+  );
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2133]/72 p-4"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="admin-vehicle-inspection-title"
+      aria-labelledby="admin-vehicle-inspection-modal-title"
     >
-      <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-6 shadow-2xl dark:border-zinc-800 dark:bg-zinc-900">
+      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-[6px] border border-[#18324B]/25 bg-[#FBF9F4] text-[#18324B] shadow-lg">
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-zinc-100 pb-4 dark:border-zinc-800">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-purple-600 dark:text-purple-400">
-              Inspeksi Kendaraan Resmi (Super Admin)
+        <div className="flex items-start justify-between gap-4 border-b border-[#18324B]/15 bg-[#18324B] px-5 py-4 text-[#F4F1E8]">
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#C8754D]">
+              Inspeksi Resmi Kendaraan · Append-Only
             </p>
-            <h3
-              id="admin-vehicle-inspection-title"
-              className="mt-1 font-mono text-xl font-bold text-zinc-950 dark:text-zinc-50"
+            <h2
+              id="admin-vehicle-inspection-modal-title"
+              className="mt-1 font-mono text-lg font-bold tracking-tight"
             >
-              {vehicle.plate_number}
-            </h3>
-            <p className="text-xs text-zinc-600 dark:text-zinc-400">
-              {vehicle.vehicle_type} · {companyName} ·{" "}
-              {Number.isFinite(vehicle.max_weight_kg)
-                ? vehicle.max_weight_kg.toLocaleString("id-ID")
-                : "-"}{" "}
-              kg /{" "}
-              {Number.isFinite(vehicle.max_volume_m3)
-                ? vehicle.max_volume_m3.toLocaleString("id-ID")
-                : "-"}{" "}
-              m³
+              {currentVehicle.plate_number} · {currentVehicle.vehicle_type}
+            </h2>
+            <p className="mt-0.5 text-xs text-[#F4F1E8]/75">
+              Perusahaan: {companyName} · Kapasitas{" "}
+              {currentVehicle.max_weight_kg.toLocaleString("id-ID")} kg /{" "}
+              {currentVehicle.max_volume_m3} m³
             </p>
-            <div className="mt-2.5 flex flex-wrap items-center gap-2">
-              <OperationalStatusBadge status={vehicle.status} />
-              <InspectionStatusBadge status={vehicle.inspection_status} />
-            </div>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            className="cursor-pointer rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800"
-            aria-label="Tutup modal inspeksi kendaraan"
+            disabled={isSubmitting}
+            aria-label="Tutup jendela inspeksi"
+            className="inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-[4px] border border-[#F4F1E8]/20 text-[#F4F1E8]/85 transition-colors hover:bg-[#F4F1E8]/12 hover:text-[#F4F1E8] disabled:opacity-50 sm:h-9 sm:w-9"
           >
-            ✕
+            <X className="h-4 w-4" strokeWidth={1.8} />
           </button>
         </div>
 
-        <div className="mt-5 space-y-6">
-          {/* Form Catat Inspeksi */}
+        {/* Scrollable body */}
+        <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
+          {/* Separated Operational Status vs Inspection Condition */}
+          <div className="grid grid-cols-1 gap-3 rounded-[6px] border border-[#18324B]/16 bg-[#F4F1E8] p-4 sm:grid-cols-2">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#18324B]/64">
+                Status Operasional Perusahaan
+              </p>
+              <div className="mt-1.5 flex items-center gap-2">
+                <OperationalStatusBadge status={currentVehicle.status} />
+                <span className="text-xs text-[#18324B]/70">
+                  Dikelola oleh perusahaan
+                </span>
+              </div>
+            </div>
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#18324B]/64">
+                Kondisi Inspeksi Resmi (Saat Ini)
+              </p>
+              <div className="mt-1.5 flex items-center gap-2">
+                <InspectionStatusBadge
+                  status={currentVehicle.inspection_status}
+                />
+                <span className="text-xs text-[#18324B]/70">
+                  Otoritas Super Admin
+                </span>
+              </div>
+              <p className="mt-1.5 text-xs leading-relaxed text-[#18324B]/74">
+                {currentInspectionMeta.impactSummary}
+              </p>
+            </div>
+          </div>
+
+          {/* Form to record new official inspection */}
           <form
-            onSubmit={handleSubmit}
-            className="space-y-4 rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 dark:border-zinc-800 dark:bg-zinc-950/50"
+            onSubmit={handleFormSubmit}
+            className="space-y-4 rounded-[6px] border border-[#18324B]/18 bg-[#F4F1E8]/60 p-4"
           >
-            <h4 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-              Catat Hasil Inspeksi Baru
-            </h4>
+            <div className="flex items-center gap-2">
+              <ClipboardCheck
+                className="h-4 w-4 text-[#C8754D]"
+                strokeWidth={1.8}
+                aria-hidden="true"
+              />
+              <h3 className="text-sm font-bold text-[#18324B]">
+                Catat Hasil Inspeksi Baru
+              </h3>
+            </div>
 
-            {submitError && (
-              <div
-                role="alert"
-                className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900/70 dark:bg-rose-950/50 dark:text-rose-300"
-              >
-                {submitError}
-              </div>
-            )}
-
+            {submitError && <ConsoleAlert tone="error">{submitError}</ConsoleAlert>}
             {submitSuccess && (
-              <div
-                role="status"
-                className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300"
-              >
-                {submitSuccess}
-              </div>
+              <ConsoleAlert tone="success">{submitSuccess}</ConsoleAlert>
             )}
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label
-                  htmlFor="inspection-date"
-                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                  htmlFor="modal-inspection-date"
+                  className="mb-1.5 block text-xs font-semibold text-[#18324B]"
                 >
-                  Tanggal Inspeksi *
+                  Tanggal Inspeksi <span className="text-[#8C3318]">*</span>
                 </label>
                 <input
-                  id="inspection-date"
+                  id="modal-inspection-date"
                   type="date"
                   required
-                  disabled={isSubmitting}
                   value={inspectionDate}
-                  onChange={(e) => setInspectionDate(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-purple-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                  onChange={(e) => {
+                    setInspectionDate(e.target.value);
+                    setConfirmUnroadworthy(false);
+                  }}
+                  className={consoleInputClass}
                 />
               </div>
 
               <div>
                 <label
-                  htmlFor="inspection-condition"
-                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                  htmlFor="modal-condition-status"
+                  className="mb-1.5 block text-xs font-semibold text-[#18324B]"
                 >
-                  Hasil Inspeksi *
+                  Hasil Kondisi Inspeksi{" "}
+                  <span className="text-[#8C3318]">*</span>
                 </label>
                 <select
-                  id="inspection-condition"
-                  disabled={isSubmitting}
+                  id="modal-condition-status"
                   value={conditionStatus}
-                  onChange={(e) =>
+                  onChange={(e) => {
                     setConditionStatus(
                       e.target.value as OfficialVehicleInspectionResult
-                    )
-                  }
-                  className="mt-1 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-purple-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                    );
+                    setConfirmUnroadworthy(false);
+                  }}
+                  className={`${consoleSelectClass} w-full`}
                 >
-                  <option value="fit">Layak Jalan (fit)</option>
-                  <option value="needs_attention">
-                    Perlu Perhatian (needs_attention)
-                  </option>
-                  <option value="not_roadworthy">
-                    Tidak Layak Jalan (not_roadworthy)
-                  </option>
+                  {OFFICIAL_INSPECTION_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>
 
-            {conditionStatus === "not_roadworthy" && (
-              <div className="rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-2 text-xs text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-300">
-                Kendaraan yang ditandai <strong>not_roadworthy</strong> otomatis
-                diblokir dari publikasi perjalanan baru, pemindaian backhaul AI,
-                serta aktivasi ulang status operasional.
-              </div>
-            )}
+            <div className="rounded-[4px] border border-[#18324B]/15 bg-[#FBF9F4] px-3.5 py-2.5 text-xs text-[#18324B]/78">
+              <span className="font-semibold text-[#18324B]">
+                Dampak status &ldquo;{selectedOptionMeta.label}&rdquo;:{" "}
+              </span>
+              {selectedOptionMeta.impactDescription}
+            </div>
 
             <div>
               <label
-                htmlFor="inspection-findings"
-                className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                htmlFor="modal-next-inspection-date"
+                className="mb-1.5 block text-xs font-semibold text-[#18324B]"
               >
-                Temuan Inspeksi (Opsional)
+                Jadwal Inspeksi Berikutnya (Opsional)
               </label>
-              <textarea
-                id="inspection-findings"
-                rows={2}
-                disabled={isSubmitting}
-                value={findings}
-                onChange={(e) => setFindings(e.target.value)}
-                placeholder="Contoh: Kondisi rem, ban, lampu, dan dokumen KIR..."
-                className="mt-1 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-purple-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+              <input
+                id="modal-next-inspection-date"
+                type="date"
+                value={nextInspectionDate}
+                min={inspectionDate || undefined}
+                onChange={(e) => setNextInspectionDate(e.target.value)}
+                className={consoleInputClass}
               />
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="inspection-action"
-                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
-                >
-                  Tindakan yang Disarankan (Opsional)
-                </label>
-                <input
-                  id="inspection-action"
-                  type="text"
-                  disabled={isSubmitting}
-                  value={recommendedAction}
-                  onChange={(e) => setRecommendedAction(e.target.value)}
-                  placeholder="Contoh: Servis rem sebelum trip jauh"
-                  className="mt-1 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-purple-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="next-inspection-date"
-                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
-                >
-                  Jadwal Inspeksi Berikutnya (Opsional)
-                </label>
-                <input
-                  id="next-inspection-date"
-                  type="date"
-                  disabled={isSubmitting}
-                  value={nextInspectionDate}
-                  onChange={(e) => setNextInspectionDate(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-purple-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
-                />
-              </div>
+            <div>
+              <label
+                htmlFor="modal-inspection-findings"
+                className="mb-1.5 block text-xs font-semibold text-[#18324B]"
+              >
+                Catatan Temuan Teknis (Opsional)
+              </label>
+              <textarea
+                id="modal-inspection-findings"
+                rows={2}
+                value={findings}
+                onChange={(e) => setFindings(e.target.value)}
+                placeholder="Contoh: Sistem pengereman, ban belakang, atau kelistrikan lampu diperiksa..."
+                className={consoleInputClass}
+              />
             </div>
 
-            <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
-              <button
-                type="button"
-                onClick={onClose}
-                disabled={isSubmitting}
-                className="cursor-pointer rounded-xl border border-zinc-300 px-4 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-100 disabled:opacity-60 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            <div>
+              <label
+                htmlFor="modal-inspection-action"
+                className="mb-1.5 block text-xs font-semibold text-[#18324B]"
               >
-                Tutup
-              </button>
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="cursor-pointer rounded-xl bg-purple-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-purple-700 disabled:cursor-not-allowed disabled:opacity-60"
+                Rekomendasi Tindakan Perbaikan (Opsional)
+              </label>
+              <textarea
+                id="modal-inspection-action"
+                rows={2}
+                value={recommendedAction}
+                onChange={(e) => setRecommendedAction(e.target.value)}
+                placeholder="Contoh: Ganti kampas rem sebelum jadwal operasional jarak jauh berikutnya."
+                className={consoleInputClass}
+              />
+            </div>
+
+            {confirmUnroadworthy && (
+              <div
+                role="alert"
+                className="rounded-[6px] border border-[#8C3318]/45 bg-[#8C3318]/10 p-3.5 text-xs text-[#7C2D12]"
               >
-                {isSubmitting ? "Menyimpan..." : "Simpan Hasil Inspeksi"}
-              </button>
+                <div className="flex items-start gap-2.5">
+                  <ShieldAlert
+                    className="mt-0.5 h-4 w-4 shrink-0 text-[#8C3318]"
+                    strokeWidth={1.8}
+                  />
+                  <div className="space-y-2">
+                    <p className="font-bold">
+                      Konfirmasi Penetapan Tidak Layak Jalan
+                    </p>
+                    <p className="leading-relaxed">
+                      Kendaraan{" "}
+                      <span className="font-mono font-semibold">
+                        {currentVehicle.plate_number}
+                      </span>{" "}
+                      akan langsung ditandai Tidak Layak Jalan dan dikecualikan
+                      dari pencocokan muatan balik. Catatan ini bersifat permanen.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
+              {confirmUnroadworthy ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmUnroadworthy(false)}
+                    disabled={isSubmitting}
+                    className={`${consoleSecondaryBtnClass} min-h-11 sm:min-h-10`}
+                  >
+                    Batal Konfirmasi
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className={`${consoleDangerBtnClass} min-h-11 sm:min-h-10`}
+                  >
+                    {isSubmitting
+                      ? "Menyimpan..."
+                      : "Ya, Simpan Tidak Layak Jalan"}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    disabled={isSubmitting}
+                    className={`${consoleSecondaryBtnClass} min-h-11 sm:min-h-10`}
+                  >
+                    Tutup
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className={`${
+                      conditionStatus === "not_roadworthy"
+                        ? consoleAccentBtnClass
+                        : consolePrimaryBtnClass
+                    } min-h-11 sm:min-h-10`}
+                  >
+                    {isSubmitting
+                      ? "Menyimpan..."
+                      : conditionStatus === "not_roadworthy"
+                      ? "Lanjutkan Konfirmasi Tidak Layak"
+                      : "Simpan Hasil Inspeksi"}
+                  </button>
+                </>
+              )}
             </div>
           </form>
 
-          {/* Riwayat Inspeksi */}
-          <div className="space-y-3">
-            <h4 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-              Riwayat Inspeksi ({inspections.length})
-            </h4>
+          {/* Chronological append-only inspection history */}
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-[#18324B]">
+                Riwayat Inspeksi Kronologis ({inspections.length})
+              </h3>
+              <span className="text-[11px] text-[#18324B]/62">
+                Pencatatan berurutan terbaru di atas (tidak dapat disunting)
+              </span>
+            </div>
 
             {isLoadingHistory ? (
-              <div className="space-y-2">
-                <div className="h-16 animate-pulse rounded-xl bg-zinc-100 dark:bg-zinc-800" />
-                <div className="h-16 animate-pulse rounded-xl bg-zinc-100 dark:bg-zinc-800" />
+              <div className="flex items-center gap-2.5 rounded-[6px] border border-[#18324B]/14 bg-[#F4F1E8] px-4 py-5 text-xs text-[#18324B]/72">
+                <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#18324B] border-t-transparent" />
+                <span>Memuat riwayat inspeksi...</span>
               </div>
             ) : historyError ? (
-              <div
-                role="alert"
-                className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-300"
-              >
-                {historyError}
-              </div>
+              <ConsoleAlert tone="error">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span>{historyError}</span>
+                  <button
+                    type="button"
+                    onClick={() => void loadHistory()}
+                    className={consoleSecondaryBtnClass}
+                  >
+                    Muat Ulang
+                  </button>
+                </div>
+              </ConsoleAlert>
             ) : inspections.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-zinc-200 p-4 text-center text-xs text-zinc-500 dark:border-zinc-800">
-                Belum ada catatan inspeksi resmi untuk kendaraan ini. Status
-                default saat ini adalah <code className="font-mono">unknown</code>.
-              </p>
+              <div className="rounded-[6px] border border-dashed border-[#18324B]/24 bg-[#F4F1E8]/50 px-4 py-6 text-center text-xs text-[#18324B]/70">
+                Belum ada riwayat inspeksi resmi tercatat untuk kendaraan ini.
+              </div>
             ) : (
-              <div className="space-y-2.5">
+              <ul className="space-y-2.5">
                 {inspections.map((item) => (
-                  <div
+                  <li
                     key={item.id}
-                    className="rounded-xl border border-zinc-200 bg-white p-3.5 text-xs dark:border-zinc-800 dark:bg-zinc-950/40"
+                    className="rounded-[6px] border border-[#18324B]/15 bg-[#FBF9F4] p-3.5 text-xs"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-zinc-900 dark:text-zinc-100">
-                          {formatInspectionDate(item.inspection_date)}
-                        </span>
                         <InspectionStatusBadge status={item.condition_status} />
+                        <span className="font-mono font-semibold text-[#18324B]">
+                          {formatAdminDate(item.inspection_date)}
+                        </span>
                       </div>
-                      <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
-                        Inspektur: {item.inspected_by_username || "-"}
+                      <span className="text-[11px] text-[#18324B]/64">
+                        Inspektur:{" "}
+                        <span className="font-medium text-[#18324B]">
+                          {item.inspected_by_username || "Super Admin"}
+                        </span>{" "}
+                        · {formatAdminDateTime(item.created_at)}
                       </span>
                     </div>
 
                     {item.findings && (
-                      <p className="mt-2 text-zinc-700 dark:text-zinc-300">
-                        <strong>Temuan:</strong> {item.findings}
+                      <p className="mt-2 leading-relaxed text-[#18324B]/82">
+                        <span className="font-semibold text-[#18324B]">
+                          Temuan:{" "}
+                        </span>
+                        {item.findings}
                       </p>
                     )}
 
                     {item.recommended_action && (
-                      <p className="mt-1 text-zinc-700 dark:text-zinc-300">
-                        <strong>Tindakan:</strong> {item.recommended_action}
+                      <p className="mt-1 leading-relaxed text-[#18324B]/82">
+                        <span className="font-semibold text-[#18324B]">
+                          Rekomendasi:{" "}
+                        </span>
+                        {item.recommended_action}
                       </p>
                     )}
 
-                    <div className="mt-2 flex flex-wrap gap-4 text-[11px] text-zinc-500 dark:text-zinc-400">
-                      <span>
-                        Inspeksi Berikutnya:{" "}
-                        {formatInspectionDate(item.next_inspection_date)}
-                      </span>
-                      <span>
-                        Dicatat:{" "}
-                        {new Date(item.created_at).toLocaleString("id-ID")}
-                      </span>
-                    </div>
-                  </div>
+                    {item.next_inspection_date && (
+                      <p className="mt-1.5 text-[11px] font-medium text-[#9A4B28]">
+                        Jadwal inspeksi berikutnya:{" "}
+                        <span className="font-mono">
+                          {formatAdminDate(item.next_inspection_date)}
+                        </span>
+                      </p>
+                    )}
+                  </li>
                 ))}
-              </div>
+              </ul>
             )}
-          </div>
+          </section>
         </div>
       </div>
     </div>

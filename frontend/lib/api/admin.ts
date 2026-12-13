@@ -1,4 +1,5 @@
 import { authFetch, type AuthApiResult } from "@/lib/api/auth";
+import { getBackendBaseUrl } from "@/lib/api/health";
 import type {
   OfficialVehicleInspectionResult,
   VehicleInspectionRecord,
@@ -414,4 +415,50 @@ export function recordAdminVehicleInspection(
       body: payload,
     }
   );
+}
+
+export async function fetchAuthorizedAdminDocumentBlob(
+  downloadPath: string,
+  signal?: AbortSignal
+): Promise<
+  | { ok: true; objectUrl: string; contentType: string }
+  | { ok: false; message: string }
+> {
+  const baseUrl = getBackendBaseUrl();
+  const normalizedPath = downloadPath.startsWith("/")
+    ? downloadPath
+    : `/${downloadPath}`;
+
+  try {
+    const response = await fetch(`${baseUrl}${normalizedPath}`, {
+      method: "GET",
+      credentials: "include",
+      cache: "no-store",
+      signal,
+    });
+
+    if (!response.ok) {
+      let message = `Gagal memuat pratinjau dokumen (HTTP ${response.status}).`;
+      try {
+        const body = (await response.json()) as { message?: string };
+        if (body?.message) message = body.message;
+      } catch {
+        // Ignore non-JSON body
+      }
+      return { ok: false, message };
+    }
+
+    const contentType = response.headers.get("content-type") || "application/octet-stream";
+    const blob = await response.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    return { ok: true, objectUrl, contentType };
+  } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      return { ok: false, message: "Permintaan pratinjau dokumen dibatalkan." };
+    }
+    return {
+      ok: false,
+      message: "Tidak dapat terhubung ke server saat memuat pratinjau dokumen.",
+    };
+  }
 }

@@ -22,6 +22,8 @@ import {
 import { formatLicenseTypeLabel } from "@/lib/api/drivers";
 import { CompanyVerificationSection } from "@/components/CompanyVerificationSection";
 import { CompanyShipmentSummarySection } from "@/components/CompanyShipmentSummarySection";
+import { AdminWorkspaceShell } from "@/components/AdminWorkspaceShell";
+import { AdminDashboardContent } from "@/components/AdminDashboardContent";
 import { useWorkspaceSession } from "@/components/WorkspaceSessionContext";
 import {
   ConsoleAlert,
@@ -422,7 +424,15 @@ export function DashboardContent() {
     );
   }
 
-  // Non-company roles (driver and super_admin) remain outside CompanyWorkspaceShell
+  if (user.account_type === "super_admin") {
+    return (
+      <AdminWorkspaceShell>
+        <AdminDashboardContent />
+      </AdminWorkspaceShell>
+    );
+  }
+
+  // Non-company driver role remains outside CompanyWorkspaceShell
   return (
     <div className="flex min-h-screen flex-1 flex-col bg-[#F4F1E8] font-sans text-[#18324B]">
       <header className="border-b border-[#18324B]/15 bg-[#FBF9F4]">
@@ -580,28 +590,6 @@ export function DashboardContent() {
               </div>
             </section>
           </div>
-        )}
-
-        {user.account_type === "super_admin" && (
-          <section className={`${consolePanelClass} p-6`}>
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h2 className="text-lg font-semibold text-[#18324B]">
-                  Workspace Super Admin
-                </h2>
-                <p className="mt-1 text-sm text-[#18324B]/74">
-                  Anda masuk sebagai{" "}
-                  <span className="font-semibold">super_admin</span>. Buka panel
-                  verifikasi untuk memeriksa profil perusahaan dan dokumen
-                  legalitasnya.
-                </p>
-              </div>
-
-              <Link href="/admin/companies" className={consolePrimaryBtnClass}>
-                Kelola Verifikasi Perusahaan
-              </Link>
-            </div>
-          </section>
         )}
       </main>
     </div>
