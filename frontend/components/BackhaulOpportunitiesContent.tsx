@@ -19,6 +19,7 @@ import {
 import { fetchCompanyTrips, type TripRecord } from "@/lib/api/trips";
 import { BackhaulDetailModal } from "@/components/BackhaulDetailModal";
 import { BackhaulRecommendationCard } from "@/components/BackhaulRecommendationCard";
+import { AppSelect, type AppSelectOption } from "@/components/AppSelect";
 import {
   ConsoleAlert,
   ConsoleGateCard,
@@ -29,8 +30,16 @@ import {
   consolePanelClass,
   consolePrimaryBtnClass,
   consoleSecondaryBtnClass,
-  consoleSelectClass,
 } from "@/components/ConsolePrimitives";
+
+const BACKHAUL_STATUS_OPTIONS: AppSelectOption[] = [
+  { value: "", label: "Semua status" },
+  { value: "suggested", label: "Disarankan" },
+  { value: "viewed", label: "Sudah dilihat" },
+  { value: "accepted", label: "Tertarik" },
+  { value: "dismissed", label: "Diabaikan" },
+  { value: "expired", label: "Kedaluwarsa" },
+];
 
 type GateState =
   | { status: "loading" }
@@ -663,23 +672,29 @@ export function BackhaulOpportunitiesContent() {
           </div>
 
           <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:flex-nowrap sm:items-center">
-            <select
+            <AppSelect
               value={scanTripId}
-              onChange={(e) => setScanTripId(e.target.value)}
+              onChange={(val) => setScanTripId(val)}
               disabled={isScanning}
-              aria-label="Pilih cakupan perjalanan untuk dipindai"
-              className={`${consoleSelectClass} min-h-11 w-full text-xs sm:min-h-0 sm:w-auto sm:max-w-xs`}
-            >
-              <option value="">
-                Semua perjalanan memenuhi syarat ({eligibleTrips.length})
-              </option>
-              {eligibleTrips.map((trip) => (
-                <option key={trip.id} value={trip.id}>
-                  {trip.origin_location} → {trip.destination_location} (
-                  {formatBackhaulDateTime(trip.planned_departure_at)})
-                </option>
-              ))}
-            </select>
+              ariaLabel="Pilih cakupan perjalanan untuk dipindai"
+              searchable
+              searchPlaceholder="Cari rute perjalanan..."
+              emptyMessage="Perjalanan tidak ditemukan."
+              options={[
+                {
+                  value: "",
+                  label: `Semua perjalanan memenuhi syarat (${eligibleTrips.length})`,
+                },
+                ...eligibleTrips.map((trip) => ({
+                  value: trip.id,
+                  label: `${trip.origin_location} → ${trip.destination_location}`,
+                  description: formatBackhaulDateTime(trip.planned_departure_at),
+                  keywords: `${trip.origin_location} ${trip.destination_location}`,
+                })),
+              ]}
+              className="w-full sm:w-64"
+              minMenuWidth={280}
+            />
 
             <button
               type="button"
@@ -694,56 +709,59 @@ export function BackhaulOpportunitiesContent() {
 
         {/* Retrieval Filters */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <select
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-2.5">
+            <AppSelect
               value={statusFilter}
-              onChange={(e) => handleStatusFilterChange(e.target.value)}
+              onChange={(val) => handleStatusFilterChange(val)}
               disabled={isRefreshing}
-              aria-label="Filter status rekomendasi"
-              className={`${consoleSelectClass} min-h-11 text-xs sm:min-h-0`}
-            >
-              <option value="">Semua status</option>
-              <option value="suggested">Disarankan</option>
-              <option value="viewed">Sudah dilihat</option>
-              <option value="accepted">Tertarik</option>
-              <option value="dismissed">Diabaikan</option>
-              <option value="expired">Kedaluwarsa</option>
-            </select>
+              ariaLabel="Filter status rekomendasi"
+              options={BACKHAUL_STATUS_OPTIONS}
+              placeholder="Semua status"
+              className="w-full sm:w-44"
+              minMenuWidth={195}
+            />
 
             {knownModelVersions.length > 0 && (
-              <select
+              <AppSelect
                 value={modelVersionFilter}
-                onChange={(e) =>
-                  handleModelVersionFilterChange(e.target.value)
-                }
+                onChange={(val) => handleModelVersionFilterChange(val)}
                 disabled={isRefreshing}
-                aria-label="Filter versi analisis"
-                className={`${consoleSelectClass} min-h-11 text-xs sm:min-h-0`}
-              >
-                <option value="">Semua versi analisis</option>
-                {knownModelVersions.map((ver) => (
-                  <option key={ver} value={ver}>
-                    Analisis versi {ver}
-                  </option>
-                ))}
-              </select>
+                ariaLabel="Filter versi analisis"
+                placeholder="Semua versi analisis"
+                options={[
+                  { value: "", label: "Semua versi analisis" },
+                  ...knownModelVersions.map((ver) => ({
+                    value: ver,
+                    label: `Analisis versi ${ver}`,
+                  })),
+                ]}
+                className="w-full sm:w-48"
+                minMenuWidth={210}
+              />
             )}
 
             {eligibleTrips.length > 0 && (
-              <select
+              <AppSelect
                 value={tripFilter}
-                onChange={(e) => handleTripFilterChange(e.target.value)}
+                onChange={(val) => handleTripFilterChange(val)}
                 disabled={isRefreshing}
-                aria-label="Filter berdasarkan perjalanan awal"
-                className={`${consoleSelectClass} min-h-11 text-xs sm:min-h-0`}
-              >
-                <option value="">Semua perjalanan</option>
-                {eligibleTrips.map((trip) => (
-                  <option key={trip.id} value={trip.id}>
-                    {trip.origin_location} → {trip.destination_location}
-                  </option>
-                ))}
-              </select>
+                ariaLabel="Filter berdasarkan perjalanan awal"
+                searchable
+                searchPlaceholder="Cari rute perjalanan..."
+                emptyMessage="Perjalanan tidak ditemukan."
+                placeholder="Semua perjalanan"
+                options={[
+                  { value: "", label: "Semua perjalanan" },
+                  ...eligibleTrips.map((trip) => ({
+                    value: trip.id,
+                    label: `${trip.origin_location} → ${trip.destination_location}`,
+                    description: formatBackhaulDateTime(trip.planned_departure_at),
+                    keywords: `${trip.origin_location} ${trip.destination_location}`,
+                  })),
+                ]}
+                className="w-full sm:w-56"
+                minMenuWidth={260}
+              />
             )}
 
             {hasActiveFilters && (

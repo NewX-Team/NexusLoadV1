@@ -5,9 +5,11 @@ import {
 } from "../config/auth.js";
 import {
   AuthError,
+  changeAuthenticatedPassword,
   getAuthenticatedProfile,
   loginUser,
   registerCompanyUser,
+  updateAuthenticatedAccount,
 } from "../services/authService.js";
 
 function handleAuthError(res, error, fallbackMessage) {
@@ -115,5 +117,48 @@ export async function me(req, res) {
     });
   } catch (error) {
     return handleAuthError(res, error, "Failed to load user profile");
+  }
+}
+
+/**
+ * PATCH /api/auth/account
+ */
+export async function updateAccount(req, res) {
+  try {
+    const user = await updateAuthenticatedAccount(req.user.id, req.body);
+
+    return res.status(200).json({
+      success: true,
+      message: "Account credentials updated successfully",
+      data: {
+        user,
+      },
+    });
+  } catch (error) {
+    return handleAuthError(res, error, "Failed to update account details");
+  }
+}
+
+/**
+ * PATCH /api/auth/password
+ */
+export async function changePassword(req, res) {
+  try {
+    const { token, user } = await changeAuthenticatedPassword(
+      req.user.id,
+      req.body
+    );
+
+    res.cookie(getAuthCookieName(), token, getLoginCookieOptions());
+
+    return res.status(200).json({
+      success: true,
+      message: "Password updated successfully",
+      data: {
+        user,
+      },
+    });
+  } catch (error) {
+    return handleAuthError(res, error, "Failed to change password");
   }
 }

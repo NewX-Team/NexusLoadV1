@@ -14,6 +14,7 @@ import {
 } from "@/lib/api/drivers";
 import { DriverFormModal } from "@/components/DriverFormModal";
 import { DriverDetailModal } from "@/components/DriverDetailModal";
+import { AppSelect, type AppSelectOption } from "@/components/AppSelect";
 import {
   ConsoleAlert,
   ConsoleGateCard,
@@ -25,8 +26,13 @@ import {
   consolePanelClass,
   consolePrimaryBtnClass,
   consoleSecondaryBtnClass,
-  consoleSelectClass,
 } from "@/components/ConsolePrimitives";
+
+const DRIVER_STATUS_OPTIONS: AppSelectOption[] = [
+  { value: "", label: "Semua Status" },
+  { value: "active", label: "Aktif" },
+  { value: "inactive", label: "Nonaktif" },
+];
 
 type DriversGateState =
   | { status: "loading" }
@@ -293,20 +299,18 @@ export function DriversContent() {
             />
           </div>
 
-          <select
-            aria-label="Filter status akun pengemudi"
+          <AppSelect
+            ariaLabel="Filter status akun pengemudi"
             value={statusFilter}
-            onChange={(e) => {
-              const next = e.target.value;
-              setStatusFilter(next);
-              void handleFilterSubmit(searchQuery, next);
+            onChange={(val) => {
+              setStatusFilter(val);
+              void handleFilterSubmit(searchQuery, val);
             }}
-            className={`${consoleSelectClass} sm:w-48`}
-          >
-            <option value="">Semua Status</option>
-            <option value="active">Aktif</option>
-            <option value="inactive">Nonaktif</option>
-          </select>
+            options={DRIVER_STATUS_OPTIONS}
+            placeholder="Semua Status"
+            className="sm:w-48"
+            minMenuWidth={192}
+          />
 
           <button
             type="submit"

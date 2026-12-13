@@ -9,13 +9,19 @@ import {
   updateCompanyShipment,
   type ShipmentRecord,
 } from "@/lib/api/shipments";
+import { AppSelect, type AppSelectOption } from "@/components/AppSelect";
 import {
   ConsoleAlert,
   consoleAccentBtnClass,
   consoleInputClass,
   consoleSecondaryBtnClass,
-  consoleSelectClass,
 } from "@/components/ConsolePrimitives";
+
+const CARGO_CATEGORY_SELECT_OPTIONS: AppSelectOption[] =
+  ALL_CARGO_CATEGORY_OPTIONS.map((category) => ({
+    value: category,
+    label: category,
+  }));
 
 interface ShipmentFormModalProps {
   mode: "create" | "edit";
@@ -290,18 +296,12 @@ export function ShipmentFormModal({
               >
                 Kategori / Jenis Barang <span className="text-[#8C3318]">*</span>
               </label>
-              <select
+              <AppSelect
                 id="shipment-category"
                 value={selectedCategory}
-                onChange={(e) => setSelectedCategory(e.target.value)}
-                className={`${consoleSelectClass} w-full`}
-              >
-                {ALL_CARGO_CATEGORY_OPTIONS.map((category) => (
-                  <option key={category} value={category}>
-                    {category}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setSelectedCategory(val)}
+                options={CARGO_CATEGORY_SELECT_OPTIONS}
+              />
             </div>
 
             <div>

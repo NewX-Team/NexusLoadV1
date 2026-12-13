@@ -281,3 +281,143 @@ export async function createCompanyProfile(userId, payload) {
     client.release();
   }
 }
+
+/**
+ * Memperbarui profil perusahaan milik akun Company dengan otorisasi Owner.
+ * Jika perusahaan berstatus 'verified' mengubah identitas legal inti
+ * (name, industry_category, atau address), verification_status otomatis kembali ke 'under_review'.
+ * Perubahan informasi kontak/deskripsi mempertahankan status 'verified'.
+ */
+export async function updateCompanyProfile(userId, payload = {}) {
+  if (payload?.verification_status !== undefined) {
+    throw new CompanyError(
+      "verification_status cannot be set directly by company accounts",
+      {
+        statusCode: 403,
+        code: "VERIFICATION_STATUS_RESTRICTED",
+      }
+    );
+  }
+
+  const input = validateCompanyProfileInput(payload);
+  const pool = getDatabasePool();
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    const membershipRes = await client.query(
+      `SELECT
+         cm.id AS membership_id,
+         cm.company_id,
+         cm.user_id,
+         cm.membership_type,
+         cm.created_at AS membership_created_at,
+         c.id,
+         c.name,
+         c.description,
+         c.industry_category,
+         c.contact_email,
+         c.contact_phone,
+         c.address,
+         c.verification_status,
+         c.created_at,
+         c.updated_at
+       FROM company_members cm
+       INNER JOIN companies c ON c.id = cm.company_id
+       WHERE cm.user_id = $1
+       FOR UPDATE OF c`,
+      [userId]
+    );
+
+    const current = membershipRes.rows[0];
+    if (!current) {
+      throw new CompanyError(
+        "Company profile must be completed before updating profile",
+        {
+          statusCode: 403,
+          code: "COMPANY_PROFILE_REQUIRED",
+        }
+      );
+    }
+
+    if (current.membership_type !== "owner") {
+      throw new CompanyError(
+        "Only company owner can update company profile",
+        {
+          statusCode: 403,
+          code: "COMPANY_OWNER_REQUIRED",
+        }
+      );
+    }
+
+    if (current.verification_status === "suspended") {
+      throw new CompanyError(
+        "Suspended companies cannot update profile details",
+        {
+          statusCode: 403,
+          code: "COMPANY_SUSPENDED",
+        }
+      );
+    }
+
+    const previousVerificationStatus = current.verification_status;
+    const isCoreIdentityChanged =
+      input.name !== current.name ||
+      input.industry_category !== current.industry_category ||
+      input.address !== current.address;
+
+    const requiresReverification =
+      previousVerificationStatus === "verified" && isCoreIdentityChanged;
+
+    const nextVerificationStatus = requiresReverification
+      ? "under_review"
+      : previousVerificationStatus;
+
+    const updatedRes = await client.query(
+      `UPDATE companies
+       SET name = $1,
+           description = $2,
+           industry_category = $3,
+           contact_email = $4,
+           contact_phone = $5,
+           address = $6,
+           verification_status = $7
+       WHERE id = $8
+       RETURNING id, name, description, industry_category, contact_email, contact_phone, address, verification_status, created_at, updated_at`,
+      [
+        input.name,
+        input.description,
+        input.industry_category,
+        input.contact_email,
+        input.contact_phone,
+        input.address,
+        nextVerificationStatus,
+        current.company_id,
+      ]
+    );
+
+    await client.query("COMMIT");
+
+    return {
+      company: updatedRes.rows[0],
+      membership: {
+        id: current.membership_id,
+        company_id: current.company_id,
+        user_id: userId,
+        membership_type: current.membership_type,
+        created_at: current.membership_created_at,
+      },
+      requires_reverification: requiresReverification,
+      previous_verification_status: previousVerificationStatus,
+    };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    if (error instanceof CompanyError) {
+      throw error;
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+}

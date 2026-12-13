@@ -35,6 +35,7 @@ import {
   InspectionStatusBadge,
   OperationalStatusBadge,
 } from "@/components/VehicleStatusBadges";
+import { AppSelect, type AppSelectOption } from "@/components/AppSelect";
 import {
   ConsoleAlert,
   ConsoleMetricStrip,
@@ -45,8 +46,22 @@ import {
   consolePanelClass,
   consolePrimaryBtnClass,
   consoleSecondaryBtnClass,
-  consoleSelectClass,
 } from "@/components/ConsolePrimitives";
+
+const ADMIN_INSPECTION_FILTER_OPTIONS: AppSelectOption[] = [
+  { value: "", label: "Semua Kondisi" },
+  { value: "unknown", label: "Belum Diinspeksi" },
+  { value: "fit", label: "Layak Jalan" },
+  { value: "needs_attention", label: "Perlu Perhatian" },
+  { value: "not_roadworthy", label: "Tidak Layak Jalan" },
+];
+
+const ADMIN_OFFICIAL_INSPECTION_OPTIONS: AppSelectOption[] =
+  OFFICIAL_INSPECTION_OPTIONS.map((opt) => ({
+    value: opt.value,
+    label: opt.label,
+    description: opt.impactDescription,
+  }));
 
 function getTodayDateString(): string {
   const now = new Date();
@@ -409,25 +424,28 @@ export function AdminInspectionsContent() {
             >
               Perusahaan Pemilik Armada
             </label>
-            <select
+            <AppSelect
               id="admin-inspections-company"
               value={selectedCompanyId}
               disabled={isLoadingCompanies || companies.length === 0}
-              onChange={(e) => handleSelectCompany(e.target.value)}
-              className={`${consoleSelectClass} min-h-11 w-full sm:min-h-10`}
-            >
-              {companies.length === 0 ? (
-                <option value="">Belum ada perusahaan terdaftar</option>
-              ) : (
-                companies.map((company) => (
-                  <option key={company.id} value={company.id}>
-                    {company.name} (
-                    {formatCompanyVerificationHuman(company.verification_status).label}
-                    )
-                  </option>
-                ))
-              )}
-            </select>
+              onChange={(val) => handleSelectCompany(val)}
+              searchable
+              searchPlaceholder="Cari nama perusahaan..."
+              emptyMessage="Perusahaan tidak ditemukan."
+              placeholder="Belum ada perusahaan terdaftar"
+              options={companies.map((company) => {
+                const verificationLabel = formatCompanyVerificationHuman(
+                  company.verification_status
+                ).label;
+                return {
+                  value: company.id,
+                  label: company.name,
+                  description: `Verifikasi: ${verificationLabel}`,
+                  keywords: `${company.name} ${verificationLabel}`,
+                };
+              })}
+              minMenuWidth={280}
+            />
           </div>
 
           <div className="md:col-span-3">
@@ -437,18 +455,14 @@ export function AdminInspectionsContent() {
             >
               Filter Kondisi Inspeksi
             </label>
-            <select
+            <AppSelect
               id="admin-inspections-status"
               value={inspectionFilter}
-              onChange={(e) => setInspectionFilter(e.target.value)}
-              className={`${consoleSelectClass} min-h-11 w-full sm:min-h-10`}
-            >
-              <option value="">Semua Kondisi</option>
-              <option value="unknown">Belum Diinspeksi</option>
-              <option value="fit">Layak Jalan</option>
-              <option value="needs_attention">Perlu Perhatian</option>
-              <option value="not_roadworthy">Tidak Layak Jalan</option>
-            </select>
+              onChange={(val) => setInspectionFilter(val)}
+              options={ADMIN_INSPECTION_FILTER_OPTIONS}
+              placeholder="Semua Kondisi"
+              minMenuWidth={210}
+            />
           </div>
 
           <div className="md:col-span-4">
@@ -821,23 +835,18 @@ export function AdminInspectionsContent() {
                         Hasil Kondisi Resmi{" "}
                         <span className="text-[#8C3318]">*</span>
                       </label>
-                      <select
+                      <AppSelect
                         id="page-inspection-condition"
                         value={conditionStatus}
-                        onChange={(e) => {
+                        onChange={(val) => {
                           setConditionStatus(
-                            e.target.value as OfficialVehicleInspectionResult
+                            val as OfficialVehicleInspectionResult
                           );
                           setConfirmUnroadworthy(false);
                         }}
-                        className={`${consoleSelectClass} w-full`}
-                      >
-                        {OFFICIAL_INSPECTION_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
+                        options={ADMIN_OFFICIAL_INSPECTION_OPTIONS}
+                        minMenuWidth={280}
+                      />
                     </div>
                   </div>
 

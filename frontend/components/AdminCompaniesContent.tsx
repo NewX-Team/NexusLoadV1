@@ -11,6 +11,7 @@ import {
 } from "@/lib/api/admin";
 import { formatAdminDate } from "@/lib/admin/humanize";
 import { CompanyVerificationBadge } from "@/components/AdminStatusBadges";
+import { AppSelect, type AppSelectOption } from "@/components/AppSelect";
 import {
   ConsoleAlert,
   ConsoleMetricStrip,
@@ -19,8 +20,16 @@ import {
   consolePanelClass,
   consolePrimaryBtnClass,
   consoleSecondaryBtnClass,
-  consoleSelectClass,
 } from "@/components/ConsolePrimitives";
+
+const ADMIN_COMPANY_STATUS_OPTIONS: AppSelectOption[] = [
+  { value: "", label: "Semua Status" },
+  { value: "under_review", label: "Perlu Tinjauan" },
+  { value: "pending", label: "Menunggu Dokumen" },
+  { value: "verified", label: "Terverifikasi" },
+  { value: "rejected", label: "Ditolak" },
+  { value: "suspended", label: "Ditangguhkan" },
+];
 
 const ALLOWED_STATUS_FILTERS = new Set([
   "",
@@ -240,19 +249,14 @@ export function AdminCompaniesContent() {
             >
               Status Verifikasi
             </label>
-            <select
+            <AppSelect
               id="admin-company-status-filter"
               value={activeStatus}
-              onChange={(e) => handleStatusChange(e.target.value)}
-              className={`${consoleSelectClass} min-h-11 w-full sm:min-h-10`}
-            >
-              <option value="">Semua Status</option>
-              <option value="under_review">Perlu Tinjauan</option>
-              <option value="pending">Menunggu Dokumen</option>
-              <option value="verified">Terverifikasi</option>
-              <option value="rejected">Ditolak</option>
-              <option value="suspended">Ditangguhkan</option>
-            </select>
+              onChange={(val) => handleStatusChange(val)}
+              options={ADMIN_COMPANY_STATUS_OPTIONS}
+              placeholder="Semua Status"
+              minMenuWidth={220}
+            />
           </div>
 
           <div className="flex flex-wrap gap-2 md:col-span-3 md:justify-end">

@@ -22,6 +22,7 @@ import {
   InspectionStatusBadge,
   OperationalStatusBadge,
 } from "@/components/VehicleStatusBadges";
+import { AppSelect, type AppSelectOption } from "@/components/AppSelect";
 import {
   ConsoleAlert,
   consoleAccentBtnClass,
@@ -29,8 +30,14 @@ import {
   consoleInputClass,
   consolePrimaryBtnClass,
   consoleSecondaryBtnClass,
-  consoleSelectClass,
 } from "@/components/ConsolePrimitives";
+
+const MODAL_OFFICIAL_INSPECTION_OPTIONS: AppSelectOption[] =
+  OFFICIAL_INSPECTION_OPTIONS.map((opt) => ({
+    value: opt.value,
+    label: opt.label,
+    description: opt.impactDescription,
+  }));
 
 interface AdminVehicleInspectionModalProps {
   companyName: string;
@@ -313,23 +320,16 @@ export function AdminVehicleInspectionModal({
                   Hasil Kondisi Inspeksi{" "}
                   <span className="text-[#8C3318]">*</span>
                 </label>
-                <select
+                <AppSelect
                   id="modal-condition-status"
                   value={conditionStatus}
-                  onChange={(e) => {
-                    setConditionStatus(
-                      e.target.value as OfficialVehicleInspectionResult
-                    );
+                  onChange={(val) => {
+                    setConditionStatus(val as OfficialVehicleInspectionResult);
                     setConfirmUnroadworthy(false);
                   }}
-                  className={`${consoleSelectClass} w-full`}
-                >
-                  {OFFICIAL_INSPECTION_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                  options={MODAL_OFFICIAL_INSPECTION_OPTIONS}
+                  minMenuWidth={280}
+                />
               </div>
             </div>
 

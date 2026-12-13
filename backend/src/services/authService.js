@@ -34,6 +34,77 @@ function sanitizeUser(row) {
   };
 }
 
+function validateUsernameInput(username) {
+  if (typeof username !== "string" || username.trim().length < 3 || username.trim().length > 50) {
+    throw new AuthError("Username must be between 3 and 50 characters", {
+      statusCode: 400,
+      code: "INVALID_USERNAME",
+    });
+  }
+
+  const normalizedUsername = username.trim();
+  if (/\s/.test(normalizedUsername)) {
+    throw new AuthError("Username cannot contain whitespace", {
+      statusCode: 400,
+      code: "INVALID_USERNAME",
+    });
+  }
+
+  return normalizedUsername;
+}
+
+function validateEmailInput(email) {
+  if (typeof email !== "string") {
+    throw new AuthError("Valid email is required", {
+      statusCode: 400,
+      code: "INVALID_EMAIL",
+    });
+  }
+
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!EMAIL_REGEX.test(normalizedEmail) || normalizedEmail.length > 255) {
+    throw new AuthError("Please provide a valid email address", {
+      statusCode: 400,
+      code: "INVALID_EMAIL",
+    });
+  }
+
+  return normalizedEmail;
+}
+
+function validatePasswordInput(password, fieldLabel = "Password") {
+  if (typeof password !== "string" || password.length < 8 || password.length > 128) {
+    throw new AuthError(`${fieldLabel} must be between 8 and 128 characters`, {
+      statusCode: 400,
+      code: "INVALID_PASSWORD",
+    });
+  }
+}
+
+function mapUniqueConstraintError(error) {
+  if (error?.code !== "23505") {
+    return null;
+  }
+
+  const constraint = error.constraint || "";
+  if (constraint.includes("email")) {
+    return new AuthError("Email is already registered", {
+      statusCode: 409,
+      code: "EMAIL_ALREADY_EXISTS",
+    });
+  }
+  if (constraint.includes("username")) {
+    return new AuthError("Username is already taken", {
+      statusCode: 409,
+      code: "USERNAME_ALREADY_EXISTS",
+    });
+  }
+  return new AuthError("Username or email is already registered", {
+    statusCode: 409,
+    code: "USER_ALREADY_EXISTS",
+  });
+}
+
 /**
  * Mendaftarkan akun publik baru sebagai akun Company.
  * Driver dan Super Admin tidak dapat didaftarkan melalui registrasi publik.
@@ -51,42 +122,9 @@ export async function registerCompanyUser(payload = {}) {
     }
   }
 
-  if (typeof username !== "string" || username.trim().length < 3 || username.trim().length > 50) {
-    throw new AuthError("Username must be between 3 and 50 characters", {
-      statusCode: 400,
-      code: "INVALID_USERNAME",
-    });
-  }
-
-  const normalizedUsername = username.trim();
-  if (/\s/.test(normalizedUsername)) {
-    throw new AuthError("Username cannot contain whitespace", {
-      statusCode: 400,
-      code: "INVALID_USERNAME",
-    });
-  }
-
-  if (typeof email !== "string") {
-    throw new AuthError("Valid email is required", {
-      statusCode: 400,
-      code: "INVALID_EMAIL",
-    });
-  }
-
-  const normalizedEmail = email.trim().toLowerCase();
-  if (!EMAIL_REGEX.test(normalizedEmail) || normalizedEmail.length > 255) {
-    throw new AuthError("Please provide a valid email address", {
-      statusCode: 400,
-      code: "INVALID_EMAIL",
-    });
-  }
-
-  if (typeof password !== "string" || password.length < 8 || password.length > 128) {
-    throw new AuthError("Password must be between 8 and 128 characters", {
-      statusCode: 400,
-      code: "INVALID_PASSWORD",
-    });
-  }
+  const normalizedUsername = validateUsernameInput(username);
+  const normalizedEmail = validateEmailInput(email);
+  validatePasswordInput(password, "Password");
 
   const passwordHash = await bcrypt.hash(password, BCRYPT_SALT_ROUNDS);
   const pool = getDatabasePool();
@@ -102,24 +140,9 @@ export async function registerCompanyUser(payload = {}) {
 
     return sanitizeUser(result.rows[0]);
   } catch (error) {
-    if (error?.code === "23505") {
-      const constraint = error.constraint || "";
-      if (constraint.includes("email")) {
-        throw new AuthError("Email is already registered", {
-          statusCode: 409,
-          code: "EMAIL_ALREADY_EXISTS",
-        });
-      }
-      if (constraint.includes("username")) {
-        throw new AuthError("Username is already taken", {
-          statusCode: 409,
-          code: "USERNAME_ALREADY_EXISTS",
-        });
-      }
-      throw new AuthError("Username or email is already registered", {
-        statusCode: 409,
-        code: "USER_ALREADY_EXISTS",
-      });
+    const mapped = mapUniqueConstraintError(error);
+    if (mapped) {
+      throw mapped;
     }
 
     throw error;
@@ -303,4 +326,218 @@ export async function getAuthenticatedProfile(userId) {
     profile_completed: true,
     profile_status: "completed",
   };
+}
+
+/**
+ * Memperbarui username dan/atau email login milik pengguna terautentikasi
+ * dengan verifikasi kata sandi saat ini. Tidak memodifikasi companies.contact_email.
+ */
+export async function updateAuthenticatedAccount(userId, payload = {}) {
+  const { username, email, current_password: currentPassword } = payload;
+
+  if (typeof currentPassword !== "string" || currentPassword.length === 0) {
+    throw new AuthError("Current password is required to confirm account changes", {
+      statusCode: 400,
+      code: "CURRENT_PASSWORD_REQUIRED",
+    });
+  }
+
+  const hasUsername = username !== undefined;
+  const hasEmail = email !== undefined;
+
+  if (!hasUsername && !hasEmail) {
+    throw new AuthError("Provide username or email to update", {
+      statusCode: 400,
+      code: "NO_ACCOUNT_CHANGES",
+    });
+  }
+
+  const nextUsername = hasUsername ? validateUsernameInput(username) : undefined;
+  const nextEmail = hasEmail ? validateEmailInput(email) : undefined;
+
+  const pool = getDatabasePool();
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    const userRes = await client.query(
+      `SELECT id, username, email, password_hash, account_type, is_active, created_at, updated_at
+       FROM users
+       WHERE id = $1
+       FOR UPDATE`,
+      [userId]
+    );
+
+    const existingUser = userRes.rows[0];
+    if (!existingUser) {
+      throw new AuthError("Authentication required", {
+        statusCode: 401,
+        code: "UNAUTHENTICATED",
+      });
+    }
+
+    if (!existingUser.is_active) {
+      throw new AuthError("Account is inactive", {
+        statusCode: 403,
+        code: "ACCOUNT_INACTIVE",
+      });
+    }
+
+    const isPasswordValid = await bcrypt.compare(
+      currentPassword,
+      existingUser.password_hash
+    );
+    if (!isPasswordValid) {
+      throw new AuthError("Current password is incorrect", {
+        statusCode: 401,
+        code: "INVALID_CURRENT_PASSWORD",
+      });
+    }
+
+    const resolvedUsername =
+      nextUsername !== undefined ? nextUsername : existingUser.username;
+    const resolvedEmail =
+      nextEmail !== undefined ? nextEmail : existingUser.email;
+
+    const updatedRes = await client.query(
+      `UPDATE users
+       SET username = $1,
+           email = $2
+       WHERE id = $3
+       RETURNING id, username, email, account_type, is_active, created_at, updated_at`,
+      [resolvedUsername, resolvedEmail, userId]
+    );
+
+    await client.query("COMMIT");
+    return sanitizeUser(updatedRes.rows[0]);
+  } catch (error) {
+    await client.query("ROLLBACK");
+    if (error instanceof AuthError) {
+      throw error;
+    }
+    const mapped = mapUniqueConstraintError(error);
+    if (mapped) {
+      throw mapped;
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Mengubah kata sandi akun pengguna terautentikasi dengan verifikasi kata sandi lama.
+ */
+export async function changeAuthenticatedPassword(userId, payload = {}) {
+  const {
+    current_password: currentPassword,
+    new_password: newPassword,
+    confirm_password: confirmPassword,
+  } = payload;
+
+  if (
+    typeof currentPassword !== "string" ||
+    currentPassword.length === 0 ||
+    typeof newPassword !== "string" ||
+    newPassword.length === 0 ||
+    typeof confirmPassword !== "string" ||
+    confirmPassword.length === 0
+  ) {
+    throw new AuthError(
+      "Current password, new password, and confirmation are required",
+      {
+        statusCode: 400,
+        code: "MISSING_PASSWORD_FIELDS",
+      }
+    );
+  }
+
+  validatePasswordInput(newPassword, "New password");
+
+  if (newPassword !== confirmPassword) {
+    throw new AuthError("Password confirmation does not match", {
+      statusCode: 400,
+      code: "PASSWORD_CONFIRMATION_MISMATCH",
+    });
+  }
+
+  if (newPassword === currentPassword) {
+    throw new AuthError("New password must differ from current password", {
+      statusCode: 400,
+      code: "PASSWORD_UNCHANGED",
+    });
+  }
+
+  const pool = getDatabasePool();
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    const userRes = await client.query(
+      `SELECT id, username, email, password_hash, account_type, is_active, created_at, updated_at
+       FROM users
+       WHERE id = $1
+       FOR UPDATE`,
+      [userId]
+    );
+
+    const existingUser = userRes.rows[0];
+    if (!existingUser) {
+      throw new AuthError("Authentication required", {
+        statusCode: 401,
+        code: "UNAUTHENTICATED",
+      });
+    }
+
+    if (!existingUser.is_active) {
+      throw new AuthError("Account is inactive", {
+        statusCode: 403,
+        code: "ACCOUNT_INACTIVE",
+      });
+    }
+
+    const isCurrentValid = await bcrypt.compare(
+      currentPassword,
+      existingUser.password_hash
+    );
+    if (!isCurrentValid) {
+      throw new AuthError("Current password is incorrect", {
+        statusCode: 401,
+        code: "INVALID_CURRENT_PASSWORD",
+      });
+    }
+
+    const newHash = await bcrypt.hash(newPassword, BCRYPT_SALT_ROUNDS);
+    const updatedRes = await client.query(
+      `UPDATE users
+       SET password_hash = $1
+       WHERE id = $2
+       RETURNING id, username, email, account_type, is_active, created_at, updated_at`,
+      [newHash, userId]
+    );
+
+    await client.query("COMMIT");
+
+    const updatedUser = sanitizeUser(updatedRes.rows[0]);
+    const token = jwt.sign(
+      {
+        sub: updatedUser.id,
+        account_type: updatedUser.account_type,
+      },
+      getJwtSecret(),
+      { expiresIn: getJwtExpiresIn() }
+    );
+
+    return {
+      token,
+      user: updatedUser,
+    };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }

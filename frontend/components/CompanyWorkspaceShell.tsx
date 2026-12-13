@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeftRight,
+  Building2,
   ChevronRight,
   ClipboardCheck,
+  FileText,
   LayoutDashboard,
   Lock,
   LogOut,
@@ -15,6 +17,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Route,
+  Shield,
   Truck,
   Users,
   X,
@@ -22,6 +25,11 @@ import {
 } from "lucide-react";
 import { logoutUser } from "@/lib/api/auth";
 import { useWorkspaceSession } from "@/components/WorkspaceSessionContext";
+import {
+  AccountMenu,
+  buildAccountMonogram,
+  type AccountMenuStatusBadge,
+} from "@/components/AccountMenu";
 import {
   VerificationStatusTag,
   consoleSecondaryBtnClass,
@@ -141,6 +149,9 @@ function NexusLoadMark() {
 }
 
 function getBreadcrumbSegments(pathname: string | null): string[] {
+  if (pathname?.startsWith("/dashboard/profile")) {
+    return ["Pengaturan", "Pusat Profil"];
+  }
   const matched = COMPANY_NAV_ITEMS.find((item) =>
     item.href === "/dashboard"
       ? pathname === "/dashboard"
@@ -159,6 +170,94 @@ function getBreadcrumbSegments(pathname: string | null): string[] {
     OPTIMASI: "Optimasi",
   };
   return [groupLabel[matched.group], matched.label];
+}
+
+function getCompanyVerificationStatusBadge(
+  status?: string | null
+): AccountMenuStatusBadge {
+  switch ((status || "pending").toLowerCase()) {
+    case "verified":
+      return { label: "Terverifikasi", tone: "navy" };
+    case "under_review":
+      return { label: "Perlu Tinjauan", tone: "terracotta" };
+    case "rejected":
+      return { label: "Ditolak", tone: "danger" };
+    case "suspended":
+      return { label: "Ditangguhkan", tone: "danger" };
+    case "pending":
+    default:
+      return { label: "Menunggu Dokumen", tone: "neutral" };
+  }
+}
+
+function CompanyTopbarAccountMenu({
+  username,
+  email,
+  companyName,
+  membershipType,
+  verificationStatus,
+  onLogout,
+  isLoggingOut,
+}: {
+  username: string;
+  email: string;
+  companyName: string;
+  membershipType: "owner" | "member";
+  verificationStatus: string;
+  onLogout: () => Promise<void>;
+  isLoggingOut: boolean;
+}) {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get("tab");
+
+  const activeItemId = pathname?.startsWith("/dashboard/profile")
+    ? tabParam === "security" || tabParam === "documents"
+      ? tabParam
+      : "company"
+    : null;
+
+  return (
+    <AccountMenu
+      triggerAriaLabel="Menu Akun & Pengaturan Perusahaan"
+      panelAriaLabel="Panel Akun Perusahaan"
+      identity={{
+        monogram: buildAccountMonogram(companyName || username, "CO"),
+        primaryName: username,
+        secondaryLine: email,
+        organizationName: companyName,
+        roleLabel: membershipType === "owner" ? "Owner" : "Member",
+        statusBadge: getCompanyVerificationStatusBadge(verificationStatus),
+      }}
+      navSectionLabel="PENGATURAN & ORGANISASI"
+      items={[
+        {
+          id: "company",
+          label: "Profil Perusahaan",
+          description: "Identitas, kontak bisnis, dan alamat",
+          href: "/dashboard/profile?tab=company",
+          icon: Building2,
+        },
+        {
+          id: "security",
+          label: "Akun & Keamanan",
+          description: "Username, email masuk, dan kata sandi",
+          href: "/dashboard/profile?tab=security",
+          icon: Shield,
+        },
+        {
+          id: "documents",
+          label: "Dokumen Perusahaan",
+          description: "Berkas legalitas dan status verifikasi",
+          href: "/dashboard/profile?tab=documents",
+          icon: FileText,
+        },
+      ]}
+      activeItemId={activeItemId}
+      onLogout={onLogout}
+      isLoggingOut={isLoggingOut}
+    />
+  );
 }
 
 export function CompanyWorkspaceShell({ children }: { children: ReactNode }) {
@@ -532,32 +631,29 @@ export function CompanyWorkspaceShell({ children }: { children: ReactNode }) {
             </nav>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2.5 sm:gap-3.5">
-            <div className="hidden items-center gap-2 border-r border-[#18324B]/14 pr-3.5 md:flex">
+          <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
+            <div className="hidden items-center gap-2 border-r border-[#18324B]/14 pr-3 md:flex">
               <span className="hidden max-w-[180px] truncate text-xs font-semibold text-[#18324B] xl:inline">
                 {company.company_name}
               </span>
               <VerificationStatusTag status={company.verification_status} />
             </div>
 
-            <div className="hidden flex-col items-end sm:flex">
-              <span className="font-mono text-xs font-semibold text-[#18324B]">
-                {session.user.username}
-              </span>
-              <span className="text-[11px] text-[#18324B]/62">
-                {company.membership_type === "owner" ? "Owner" : "Member"}
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleLogout}
-              disabled={isLoggingOut}
-              className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-[6px] border border-[#18324B]/24 bg-[#F4F1E8] px-3 py-1.5 text-xs font-semibold text-[#18324B] transition-colors hover:bg-[#ECE7DA] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8754D] disabled:cursor-not-allowed disabled:opacity-60"
+            <Suspense
+              fallback={
+                <span className="inline-flex h-10 w-10 rounded-[6px] border border-[#18324B]/20 bg-[#F4F1E8]" />
+              }
             >
-              <LogOut className="h-3.5 w-3.5" strokeWidth={1.8} />
-              <span>{isLoggingOut ? "Keluar..." : "Keluar"}</span>
-            </button>
+              <CompanyTopbarAccountMenu
+                username={session.user.username}
+                email={session.user.email}
+                companyName={company.company_name}
+                membershipType={company.membership_type}
+                verificationStatus={company.verification_status}
+                onLogout={handleLogout}
+                isLoggingOut={isLoggingOut}
+              />
+            </Suspense>
           </div>
         </header>
 

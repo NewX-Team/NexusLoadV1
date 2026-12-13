@@ -17,6 +17,7 @@ import {
 } from "@/components/VehicleStatusBadges";
 import { VehicleFormModal } from "@/components/VehicleFormModal";
 import { VehicleDetailModal } from "@/components/VehicleDetailModal";
+import { AppSelect, type AppSelectOption } from "@/components/AppSelect";
 import {
   ConsoleAlert,
   ConsoleGateCard,
@@ -27,8 +28,15 @@ import {
   consolePanelClass,
   consolePrimaryBtnClass,
   consoleSecondaryBtnClass,
-  consoleSelectClass,
 } from "@/components/ConsolePrimitives";
+
+const FLEET_STATUS_OPTIONS: AppSelectOption[] = [
+  { value: "", label: "Semua Status" },
+  { value: "active", label: "Aktif" },
+  { value: "in_maintenance", label: "Dalam Perawatan" },
+  { value: "inactive", label: "Nonaktif" },
+  { value: "retired", label: "Pensiun (Retired)" },
+];
 
 type FleetGateState =
   | { status: "loading" }
@@ -258,22 +266,19 @@ export function FleetContent() {
             />
           </div>
 
-          <select
-            aria-label="Filter status operasional kendaraan"
+          <AppSelect
+            ariaLabel="Filter status operasional kendaraan"
             value={statusFilter}
-            onChange={(e) => {
-              const next = e.target.value as VehicleOperationalStatus | "";
+            onChange={(val) => {
+              const next = val as VehicleOperationalStatus | "";
               setStatusFilter(next);
               void handleFilterSubmit(searchQuery, next);
             }}
-            className={`${consoleSelectClass} sm:w-52`}
-          >
-            <option value="">Semua Status</option>
-            <option value="active">Aktif</option>
-            <option value="in_maintenance">Dalam Perawatan</option>
-            <option value="inactive">Nonaktif</option>
-            <option value="retired">Pensiun (Retired)</option>
-          </select>
+            options={FLEET_STATUS_OPTIONS}
+            placeholder="Semua Status"
+            className="sm:w-52"
+            minMenuWidth={210}
+          />
 
           <button
             type="submit"

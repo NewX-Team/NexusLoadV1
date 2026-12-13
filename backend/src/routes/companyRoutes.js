@@ -2,6 +2,7 @@ import { Router } from "express";
 import {
   createProfile,
   getProfile,
+  updateProfile,
 } from "../controllers/companyController.js";
 import {
   createDocument,
@@ -19,6 +20,7 @@ router.use(authenticate);
 // Endpoint profil dan dokumen milik Company
 router.get("/profile", requireRole("company"), getProfile);
 router.post("/profile", requireRole("company"), createProfile);
+router.patch("/profile", requireRole("company"), updateProfile);
 router.get("/documents", requireRole("company"), getDocuments);
 router.post(
   "/documents",

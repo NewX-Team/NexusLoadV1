@@ -24,6 +24,7 @@ import {
 import { BookingStatusBadge } from "@/components/BookingStatusBadge";
 import { ShipmentStatusBadge } from "@/components/ShipmentStatusBadge";
 import { TripStatusBadge } from "@/components/TripStatusBadge";
+import { AppSelect, type AppSelectOption } from "@/components/AppSelect";
 import {
   ConsoleAlert,
   ConsoleGateCard,
@@ -34,8 +35,17 @@ import {
   consolePanelClass,
   consolePrimaryBtnClass,
   consoleSecondaryBtnClass,
-  consoleSelectClass,
 } from "@/components/ConsolePrimitives";
+
+const BOOKING_STATUS_OPTIONS: AppSelectOption[] = [
+  { value: "", label: "Semua Status" },
+  { value: "pending", label: "Pending" },
+  { value: "confirmed", label: "Confirmed" },
+  { value: "in_progress", label: "In Progress" },
+  { value: "completed", label: "Completed" },
+  { value: "rejected", label: "Rejected" },
+  { value: "cancelled", label: "Cancelled" },
+];
 
 type BookingsTab = "search" | "incoming" | "outgoing";
 
@@ -487,20 +497,21 @@ export function BookingsContent() {
                 >
                   Pilih Shipment Open untuk Dicocokkan
                 </label>
-                <select
+                <AppSelect
                   id="booking-shipment-selector"
                   value={selectedShipmentId}
-                  onChange={(e) => void handleSelectShipment(e.target.value)}
-                  className={`${consoleSelectClass} mt-2 w-full`}
-                >
-                  {openShipments.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.origin_location} → {s.destination_location} ·{" "}
-                      {s.cargo_type} ({s.weight_kg.toLocaleString("id-ID")} kg ·{" "}
-                      {s.volume_m3} m³)
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => void handleSelectShipment(val)}
+                  searchable
+                  searchPlaceholder="Cari asal, tujuan, atau jenis muatan..."
+                  emptyMessage="Permintaan pengiriman tidak ditemukan."
+                  options={openShipments.map((s) => ({
+                    value: s.id,
+                    label: `${s.origin_location} → ${s.destination_location} · ${s.cargo_type}`,
+                    description: `${s.weight_kg.toLocaleString("id-ID")} kg · ${s.volume_m3} m³`,
+                    keywords: `${s.origin_location} ${s.destination_location} ${s.cargo_type}`,
+                  }))}
+                  className="mt-2"
+                />
 
                 {selectedShipment && (
                   <dl className="mt-3 grid gap-3 rounded-[6px] border border-[#18324B]/14 bg-[#ECE7DA]/55 p-3.5 text-xs sm:grid-cols-3">
@@ -661,20 +672,15 @@ export function BookingsContent() {
               Permintaan booking yang masuk ke trip milik perusahaan Anda
               (diurutkan dengan status <strong>pending</strong> terlebih dahulu).
             </p>
-            <select
+            <AppSelect
               value={incomingStatusFilter}
-              onChange={(e) => setIncomingStatusFilter(e.target.value)}
-              aria-label="Filter status permintaan masuk"
-              className={`${consoleSelectClass} text-xs`}
-            >
-              <option value="">Semua Status</option>
-              <option value="pending">Pending</option>
-              <option value="confirmed">Confirmed</option>
-              <option value="in_progress">In Progress</option>
-              <option value="completed">Completed</option>
-              <option value="rejected">Rejected</option>
-              <option value="cancelled">Cancelled</option>
-            </select>
+              onChange={(val) => setIncomingStatusFilter(val)}
+              ariaLabel="Filter status permintaan masuk"
+              options={BOOKING_STATUS_OPTIONS}
+              placeholder="Semua Status"
+              className="w-full sm:w-48"
+              minMenuWidth={200}
+            />
           </div>
 
           {incomingBookings.length === 0 ? (
@@ -809,20 +815,15 @@ export function BookingsContent() {
               Seluruh booking yang diajukan oleh perusahaan Anda beserta riwayat
               statusnya.
             </p>
-            <select
+            <AppSelect
               value={outgoingStatusFilter}
-              onChange={(e) => setOutgoingStatusFilter(e.target.value)}
-              aria-label="Filter status booking saya"
-              className={`${consoleSelectClass} text-xs`}
-            >
-              <option value="">Semua Status</option>
-              <option value="pending">Pending</option>
-              <option value="confirmed">Confirmed</option>
-              <option value="in_progress">In Progress</option>
-              <option value="completed">Completed</option>
-              <option value="rejected">Rejected</option>
-              <option value="cancelled">Cancelled</option>
-            </select>
+              onChange={(val) => setOutgoingStatusFilter(val)}
+              ariaLabel="Filter status booking saya"
+              options={BOOKING_STATUS_OPTIONS}
+              placeholder="Semua Status"
+              className="w-full sm:w-48"
+              minMenuWidth={200}
+            />
           </div>
 
           {outgoingBookings.length === 0 ? (

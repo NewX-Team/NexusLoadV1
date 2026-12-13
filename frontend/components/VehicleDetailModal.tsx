@@ -13,12 +13,12 @@ import {
   InspectionStatusBadge,
   OperationalStatusBadge,
 } from "@/components/VehicleStatusBadges";
+import { AppSelect } from "@/components/AppSelect";
 import {
   ConsoleAlert,
   consoleAccentBtnClass,
   consolePrimaryBtnClass,
   consoleSecondaryBtnClass,
-  consoleSelectClass,
 } from "@/components/ConsolePrimitives";
 
 interface VehicleDetailModalProps {
@@ -257,21 +257,17 @@ export function VehicleDetailModal({
             )}
 
             <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-              <select
+              <AppSelect
                 id="vehicle-status-select"
                 disabled={isUpdatingStatus || vehicle.status === "retired"}
                 value={selectedStatus}
-                onChange={(e) =>
-                  setSelectedStatus(e.target.value as VehicleOperationalStatus)
+                onChange={(val) =>
+                  setSelectedStatus(val as VehicleOperationalStatus)
                 }
-                className={`${consoleSelectClass} flex-1`}
-              >
-                {STATUS_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+                options={STATUS_OPTIONS}
+                className="flex-1"
+                minMenuWidth={240}
+              />
 
               <button
                 type="button"

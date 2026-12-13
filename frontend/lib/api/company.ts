@@ -39,6 +39,13 @@ export interface CreateCompanyProfilePayload {
   address: string;
 }
 
+export type UpdateCompanyProfilePayload = CreateCompanyProfilePayload;
+
+export interface UpdateCompanyProfileData extends CompanyProfileData {
+  requires_reverification: boolean;
+  previous_verification_status: string;
+}
+
 export interface CompanyDocumentRecord {
   id: string;
   company_id: string;
@@ -80,6 +87,15 @@ export function createCompanyProfile(
 ): Promise<AuthApiResult<CompanyProfileData>> {
   return authFetch<CompanyProfileData>("/api/company/profile", {
     method: "POST",
+    body: payload,
+  });
+}
+
+export function updateCompanyProfile(
+  payload: UpdateCompanyProfilePayload
+): Promise<AuthApiResult<UpdateCompanyProfileData>> {
+  return authFetch<UpdateCompanyProfileData>("/api/company/profile", {
+    method: "PATCH",
     body: payload,
   });
 }

@@ -2,6 +2,7 @@ import {
   CompanyError,
   createCompanyProfile,
   getCompanyProfileByUserId,
+  updateCompanyProfile,
 } from "../services/companyService.js";
 
 function handleCompanyError(res, error, fallbackMessage) {
@@ -77,5 +78,31 @@ export async function createProfile(req, res) {
     });
   } catch (error) {
     return handleCompanyError(res, error, "Failed to create company profile");
+  }
+}
+
+/**
+ * PATCH /api/company/profile
+ */
+export async function updateProfile(req, res) {
+  try {
+    const updated = await updateCompanyProfile(req.user.id, req.body);
+
+    return res.status(200).json({
+      success: true,
+      message: updated.requires_reverification
+        ? "Company profile updated and submitted for re-verification"
+        : "Company profile updated successfully",
+      data: {
+        company: updated.company,
+        membership: updated.membership,
+        profile_completed: true,
+        profile_status: "completed",
+        requires_reverification: updated.requires_reverification,
+        previous_verification_status: updated.previous_verification_status,
+      },
+    });
+  } catch (error) {
+    return handleCompanyError(res, error, "Failed to update company profile");
   }
 }

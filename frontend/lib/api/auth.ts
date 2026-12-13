@@ -198,3 +198,33 @@ export function logoutUser(): Promise<AuthApiResult<null>> {
     method: "POST",
   });
 }
+
+export interface UpdateAccountPayload {
+  username?: string;
+  email?: string;
+  current_password: string;
+}
+
+export function updateAccountCredentials(
+  payload: UpdateAccountPayload
+): Promise<AuthApiResult<{ user: AuthUser }>> {
+  return authFetch<{ user: AuthUser }>("/api/auth/account", {
+    method: "PATCH",
+    body: payload,
+  });
+}
+
+export interface ChangePasswordPayload {
+  current_password: string;
+  new_password: string;
+  confirm_password: string;
+}
+
+export function changeAccountPassword(
+  payload: ChangePasswordPayload
+): Promise<AuthApiResult<{ user: AuthUser }>> {
+  return authFetch<{ user: AuthUser }>("/api/auth/password", {
+    method: "PATCH",
+    body: payload,
+  });
+}

@@ -33,3 +33,8 @@ export const loginRateLimiter = createAuthRateLimiter({
   maxRequests: 25,
   message: "Too many login attempts. Please try again later.",
 });
+
+export const accountUpdateRateLimiter = createAuthRateLimiter({
+  maxRequests: 30,
+  message: "Too many account security updates. Please try again later.",
+});

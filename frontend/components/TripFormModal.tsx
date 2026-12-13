@@ -10,12 +10,12 @@ import {
   type TripRecord,
 } from "@/lib/api/trips";
 import { InspectionStatusBadge } from "@/components/VehicleStatusBadges";
+import { AppSelect } from "@/components/AppSelect";
 import {
   ConsoleAlert,
   consoleAccentBtnClass,
   consoleInputClass,
   consoleSecondaryBtnClass,
-  consoleSelectClass,
 } from "@/components/ConsolePrimitives";
 
 interface TripFormModalProps {
@@ -214,21 +214,31 @@ export function TripFormModal({
               >
                 Kendaraan Armada <span className="text-[#8C3318]">*</span>
               </label>
-              <select
+              <AppSelect
                 id="trip-vehicle"
-                required
                 disabled={isSubmitting}
                 value={vehicleId}
-                onChange={(e) => setVehicleId(e.target.value)}
-                className={`${consoleSelectClass} mt-1.5 w-full`}
-              >
-                <option value="">-- Pilih Kendaraan --</option>
-                {vehicles.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.plate_number} — {v.vehicle_type} ({v.status})
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setVehicleId(val)}
+                searchable
+                searchPlaceholder="Cari plat nomor atau jenis kendaraan..."
+                emptyMessage="Kendaraan tidak ditemukan."
+                placeholder="-- Pilih Kendaraan --"
+                options={[
+                  {
+                    value: "",
+                    label: "Pilih Kendaraan",
+                    description: "Wajib pilih armada yang terdaftar",
+                  },
+                  ...vehicles.map((v) => ({
+                    value: v.id,
+                    label: `${v.plate_number} — ${v.vehicle_type}`,
+                    description: `Status: ${v.status}`,
+                    keywords: `${v.plate_number} ${v.vehicle_type} ${v.status}`,
+                  })),
+                ]}
+                className="mt-1.5"
+                minMenuWidth={280}
+              />
             </div>
 
             <div>
@@ -238,20 +248,31 @@ export function TripFormModal({
               >
                 Pengemudi (Opsional saat Draft)
               </label>
-              <select
+              <AppSelect
                 id="trip-driver"
                 disabled={isSubmitting || !isCompanyVerified}
                 value={driverUserId}
-                onChange={(e) => setDriverUserId(e.target.value)}
-                className={`${consoleSelectClass} mt-1.5 w-full`}
-              >
-                <option value="">Belum ditugaskan</option>
-                {drivers.map((d) => (
-                  <option key={d.user_id} value={d.user_id}>
-                    {d.full_name} ({d.license_number})
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setDriverUserId(val)}
+                searchable
+                searchPlaceholder="Cari nama atau nomor SIM pengemudi..."
+                emptyMessage="Pengemudi tidak ditemukan."
+                placeholder="Belum ditugaskan"
+                options={[
+                  {
+                    value: "",
+                    label: "Belum ditugaskan",
+                    description: "Dapat ditugaskan sebelum keberangkatan",
+                  },
+                  ...drivers.map((d) => ({
+                    value: d.user_id,
+                    label: d.full_name,
+                    description: `SIM: ${d.license_number}`,
+                    keywords: `${d.full_name} ${d.license_number}`,
+                  })),
+                ]}
+                className="mt-1.5"
+                minMenuWidth={280}
+              />
               {!isCompanyVerified && (
                 <p className="mt-1 text-[11px] font-medium text-[#9A4B28]">
                   Penugasan driver hanya tersedia setelah perusahaan verified.

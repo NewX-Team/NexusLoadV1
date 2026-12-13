@@ -14,6 +14,7 @@ import {
 import { ShipmentStatusBadge } from "@/components/ShipmentStatusBadge";
 import { ShipmentFormModal } from "@/components/ShipmentFormModal";
 import { ShipmentDetailModal } from "@/components/ShipmentDetailModal";
+import { AppSelect, type AppSelectOption } from "@/components/AppSelect";
 import {
   ConsoleGateCard,
   ConsoleMetricStrip,
@@ -23,8 +24,16 @@ import {
   consolePanelClass,
   consolePrimaryBtnClass,
   consoleSecondaryBtnClass,
-  consoleSelectClass,
 } from "@/components/ConsolePrimitives";
+
+const SHIPMENT_STATUS_OPTIONS: AppSelectOption[] = [
+  { value: "", label: "Semua Status" },
+  { value: "open", label: "Open" },
+  { value: "matched", label: "Matched" },
+  { value: "in_transit", label: "In Transit" },
+  { value: "completed", label: "Completed" },
+  { value: "cancelled", label: "Cancelled" },
+];
 
 type ShipmentsGateState =
   | { status: "loading" }
@@ -283,19 +292,15 @@ export function ShipmentsContent() {
           </form>
 
           <div className="flex flex-wrap items-center gap-2">
-            <select
+            <AppSelect
               value={statusFilter}
-              onChange={(e) => handleStatusFilterChange(e.target.value)}
-              aria-label="Filter status permintaan pengiriman"
-              className={`${consoleSelectClass} sm:w-48`}
-            >
-              <option value="">Semua Status</option>
-              <option value="open">Open</option>
-              <option value="matched">Matched</option>
-              <option value="in_transit">In Transit</option>
-              <option value="completed">Completed</option>
-              <option value="cancelled">Cancelled</option>
-            </select>
+              onChange={(val) => handleStatusFilterChange(val)}
+              ariaLabel="Filter status permintaan pengiriman"
+              options={SHIPMENT_STATUS_OPTIONS}
+              placeholder="Semua Status"
+              className="sm:w-48"
+              minMenuWidth={200}
+            />
 
             {(searchQuery || statusFilter) && (
               <button

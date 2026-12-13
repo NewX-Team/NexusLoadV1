@@ -8,7 +8,6 @@ import {
   ChevronRight,
   ClipboardCheck,
   LayoutDashboard,
-  LogOut,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
@@ -18,6 +17,7 @@ import {
 } from "lucide-react";
 import { logoutUser } from "@/lib/api/auth";
 import { useWorkspaceSession } from "@/components/WorkspaceSessionContext";
+import { AccountMenu } from "@/components/AccountMenu";
 import {
   ConsoleGateCard,
   consolePrimaryBtnClass,
@@ -280,6 +280,7 @@ function AdminTopbarBreadcrumb() {
 }
 
 export function AdminWorkspaceShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   const router = useRouter();
   const workspace = useWorkspaceSession();
 
@@ -552,31 +553,53 @@ export function AdminWorkspaceShell({ children }: { children: ReactNode }) {
             </Suspense>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2.5 sm:gap-3.5">
-            <div className="hidden items-center gap-2 border-r border-[#18324B]/14 pr-3.5 md:flex">
-              <span className="rounded-[4px] border border-[#18324B] bg-[#18324B] px-2 py-0.5 text-[11px] font-semibold text-[#F4F1E8]">
-                Super Admin
-              </span>
-            </div>
-
-            <div className="hidden flex-col items-end sm:flex">
-              <span className="font-mono text-xs font-semibold text-[#18324B]">
-                {session.user.username}
-              </span>
-              <span className="text-[11px] text-[#18324B]/62">
-                {session.user.email}
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleLogout}
-              disabled={isLoggingOut}
-              className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-[6px] border border-[#18324B]/24 bg-[#F4F1E8] px-3 py-1.5 text-xs font-semibold text-[#18324B] transition-colors hover:bg-[#ECE7DA] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8754D] disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-9"
-            >
-              <LogOut className="h-3.5 w-3.5" strokeWidth={1.8} />
-              <span>{isLoggingOut ? "Keluar..." : "Keluar"}</span>
-            </button>
+          <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
+            <AccountMenu
+              triggerAriaLabel="Menu Akun Super Admin"
+              panelAriaLabel="Panel Akun dan Navigasi Super Admin"
+              identity={{
+                monogram: "SA",
+                primaryName: session.user.username,
+                secondaryLine: session.user.email,
+                roleLabel: "Super Admin",
+                organizationName: "Konsol Platform Nexus Load",
+              }}
+              navSectionLabel="KONSOL ADMINISTRASI"
+              items={[
+                {
+                  id: "overview",
+                  label: "Ringkasan Administrasi",
+                  description: "Antrean verifikasi dan status platform",
+                  href: "/dashboard",
+                  icon: LayoutDashboard,
+                },
+                {
+                  id: "companies",
+                  label: "Manajemen Perusahaan",
+                  description: "Profil perusahaan, dokumen, dan verifikasi",
+                  href: "/admin/companies",
+                  icon: Building2,
+                },
+                {
+                  id: "inspections",
+                  label: "Inspeksi Kendaraan",
+                  description: "Pencatatan kondisi teknis armada resmi",
+                  href: "/admin/inspections",
+                  icon: ClipboardCheck,
+                },
+              ]}
+              activeItemId={
+                pathname?.startsWith("/admin/inspections")
+                  ? "inspections"
+                  : pathname?.startsWith("/admin/companies")
+                  ? "companies"
+                  : pathname === "/dashboard"
+                  ? "overview"
+                  : null
+              }
+              onLogout={handleLogout}
+              isLoggingOut={isLoggingOut}
+            />
           </div>
         </header>
 

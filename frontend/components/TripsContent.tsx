@@ -17,6 +17,7 @@ import { TripStatusBadge } from "@/components/TripStatusBadge";
 import { TripFormModal } from "@/components/TripFormModal";
 import { TripDetailModal } from "@/components/TripDetailModal";
 import { InspectionStatusBadge } from "@/components/VehicleStatusBadges";
+import { AppSelect, type AppSelectOption } from "@/components/AppSelect";
 import {
   ConsoleAlert,
   ConsoleGateCard,
@@ -27,8 +28,16 @@ import {
   consolePanelClass,
   consolePrimaryBtnClass,
   consoleSecondaryBtnClass,
-  consoleSelectClass,
 } from "@/components/ConsolePrimitives";
+
+const TRIP_STATUS_OPTIONS: AppSelectOption[] = [
+  { value: "", label: "Semua Status" },
+  { value: "draft", label: "Draft" },
+  { value: "scheduled", label: "Terjadwal" },
+  { value: "in_transit", label: "Dalam Perjalanan" },
+  { value: "completed", label: "Selesai" },
+  { value: "cancelled", label: "Dibatalkan" },
+];
 
 type TripsGateState =
   | { status: "loading" }
@@ -319,19 +328,15 @@ export function TripsContent() {
           </form>
 
           <div className="flex flex-wrap items-center gap-2">
-            <select
+            <AppSelect
               value={statusFilter}
-              onChange={(e) => handleStatusFilterChange(e.target.value)}
-              aria-label="Filter status perjalanan"
-              className={`${consoleSelectClass} sm:w-48`}
-            >
-              <option value="">Semua Status</option>
-              <option value="draft">Draft</option>
-              <option value="scheduled">Terjadwal</option>
-              <option value="in_transit">Dalam Perjalanan</option>
-              <option value="completed">Selesai</option>
-              <option value="cancelled">Dibatalkan</option>
-            </select>
+              onChange={(val) => handleStatusFilterChange(val)}
+              ariaLabel="Filter status perjalanan"
+              options={TRIP_STATUS_OPTIONS}
+              placeholder="Semua Status"
+              className="sm:w-48"
+              minMenuWidth={210}
+            />
 
             {(searchQuery || statusFilter) && (
               <button

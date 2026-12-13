@@ -6,7 +6,6 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   ClipboardList,
   Home,
-  LogOut,
   Route,
   ShieldAlert,
   User,
@@ -14,6 +13,10 @@ import {
 } from "lucide-react";
 import { logoutUser } from "@/lib/api/auth";
 import { useWorkspaceSession } from "@/components/WorkspaceSessionContext";
+import {
+  AccountMenu,
+  buildAccountMonogram,
+} from "@/components/AccountMenu";
 import {
   ConsoleGateCard,
   consolePrimaryBtnClass,
@@ -338,24 +341,46 @@ export function DriverWorkspaceShell({ children }: { children: ReactNode }) {
           </div>
 
           <div className="flex shrink-0 items-center gap-2.5">
-            <div className="hidden flex-col items-end sm:flex">
-              <span className="max-w-[180px] truncate text-xs font-semibold text-[#18324B]">
-                {driverDisplayName}
-              </span>
-              <span className="font-mono text-[11px] text-[#18324B]/64">
-                @{session.user.username}
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleLogout}
-              disabled={isLoggingOut}
-              className="inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-[6px] border border-[#18324B]/24 bg-[#F4F1E8] px-3 py-1.5 text-xs font-semibold text-[#18324B] transition-colors hover:bg-[#ECE7DA] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8754D] disabled:cursor-not-allowed disabled:opacity-60 lg:min-h-9"
-            >
-              <LogOut className="h-3.5 w-3.5" strokeWidth={1.8} />
-              <span>{isLoggingOut ? "Keluar..." : "Keluar"}</span>
-            </button>
+            <AccountMenu
+              triggerAriaLabel="Menu Akun Pengemudi"
+              panelAriaLabel="Panel Akun dan Navigasi Pengemudi"
+              identity={{
+                monogram: buildAccountMonogram(driverDisplayName, "DR"),
+                primaryName: driverDisplayName,
+                secondaryLine: `@${session.user.username}`,
+                roleLabel: "Pengemudi",
+                organizationName: driverProfile?.company_name,
+              }}
+              navSectionLabel="NAVIGASI PENGEMUDI"
+              items={[
+                {
+                  id: "profile",
+                  label: "Profil Pengemudi",
+                  description: "Data akun, perusahaan, dan informasi SIM",
+                  href: "/dashboard/driver-profile",
+                  icon: User,
+                },
+                {
+                  id: "trips",
+                  label: "Perjalanan Saya",
+                  description: "Daftar tugas dan pelaporan lapangan",
+                  href: "/dashboard/my-trips",
+                  icon: Route,
+                },
+                {
+                  id: "history",
+                  label: "Riwayat Laporan",
+                  description: "Log laporan dan perjalanan selesai",
+                  href: "/dashboard/my-trips/history",
+                  icon: ClipboardList,
+                },
+              ]}
+              activeItemId={
+                activeNavId === "home" ? null : activeNavId
+              }
+              onLogout={handleLogout}
+              isLoggingOut={isLoggingOut}
+            />
           </div>
         </header>
 

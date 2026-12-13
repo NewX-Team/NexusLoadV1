@@ -9,12 +9,12 @@ import {
   type DriverRecord,
   type LicenseType,
 } from "@/lib/api/drivers";
+import { AppSelect } from "@/components/AppSelect";
 import {
   ConsoleAlert,
   consoleAccentBtnClass,
   consoleInputClass,
   consoleSecondaryBtnClass,
-  consoleSelectClass,
 } from "@/components/ConsolePrimitives";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -333,19 +333,14 @@ export function DriverFormModal({
             >
               Jenis SIM <span className="text-[#8C3318]">*</span>
             </label>
-            <select
+            <AppSelect
               id="driver-license-type"
               disabled={isSubmitting}
               value={licenseType}
-              onChange={(e) => setLicenseType(e.target.value as LicenseType)}
-              className={`${consoleSelectClass} mt-1.5 w-full`}
-            >
-              {LICENSE_TYPE_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setLicenseType(val as LicenseType)}
+              options={LICENSE_TYPE_OPTIONS}
+              className="mt-1.5"
+            />
           </div>
 
           <div className="flex flex-col-reverse gap-3 border-t border-[#18324B]/14 pt-4 sm:flex-row sm:justify-end">
