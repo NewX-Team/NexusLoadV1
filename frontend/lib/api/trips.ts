@@ -302,3 +302,49 @@ export function formatTripDateTime(value?: string | null): string {
     timeStyle: "short",
   });
 }
+
+export async function fetchAuthorizedTripReportPhotoBlob(
+  downloadPath: string,
+  signal?: AbortSignal
+): Promise<
+  | { ok: true; objectUrl: string; contentType: string }
+  | { ok: false; message: string }
+> {
+  const baseUrl = getBackendBaseUrl();
+  const normalizedPath = downloadPath.startsWith("/")
+    ? downloadPath
+    : `/${downloadPath}`;
+
+  try {
+    const response = await fetch(`${baseUrl}${normalizedPath}`, {
+      method: "GET",
+      credentials: "include",
+      cache: "no-store",
+      signal,
+    });
+
+    if (!response.ok) {
+      let message = `Gagal memuat foto bukti laporan (HTTP ${response.status}).`;
+      try {
+        const body = (await response.json()) as { message?: string };
+        if (body?.message) message = body.message;
+      } catch {
+        // Ignore non-JSON body
+      }
+      return { ok: false, message };
+    }
+
+    const contentType = response.headers.get("content-type") || "image/jpeg";
+    const blob = await response.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    return { ok: true, objectUrl, contentType };
+  } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      return { ok: false, message: "Permintaan foto dibatalkan." };
+    }
+    return {
+      ok: false,
+      message: "Tidak dapat terhubung ke server saat memuat foto bukti.",
+    };
+  }
+}

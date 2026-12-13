@@ -1,738 +1,708 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { fetchCurrentUser, logoutUser, type AuthMeData } from "@/lib/api/auth";
-import { openAuthorizedDocument } from "@/lib/api/company";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import {
+  Camera,
+  ClipboardList,
+  MapPin,
+  RefreshCw,
+  Truck,
+} from "lucide-react";
 import {
   fetchDriverTripDetail,
   fetchDriverTrips,
-  formatTripDateTime,
-  submitDriverTripReport,
   type TripRecord,
   type TripReportRecord,
   type TripReportType,
+  type TripStatus,
 } from "@/lib/api/trips";
-import { ReportTypeBadge, TripStatusBadge } from "@/components/TripStatusBadge";
-import { InspectionStatusBadge } from "@/components/VehicleStatusBadges";
+import {
+  formatDriverDateTime,
+  formatDriverTripStatusHuman,
+  formatDriverVehicleInspectionHuman,
+  formatDriverVehicleOperationalHuman,
+  formatTripShortCode,
+} from "@/lib/driver/humanize";
+import { DriverWorkspaceShell } from "@/components/DriverWorkspaceShell";
+import {
+  DriverReportTypeBadge,
+  DriverTripStatusBadge,
+  DriverVehicleInspectionBadge,
+} from "@/components/DriverStatusBadges";
+import { DriverTripReportForm } from "@/components/DriverTripReportForm";
+import { DriverAuthorizedPhotoModal } from "@/components/DriverAuthorizedPhotoModal";
+import {
+  ConsoleAlert,
+  ConsolePageHeader,
+  consolePanelClass,
+  consoleSecondaryBtnClass,
+} from "@/components/ConsolePrimitives";
 
-type DriverGateState =
-  | { status: "loading" }
-  | { status: "forbidden"; message: string }
-  | { status: "error"; message: string }
-  | {
-      status: "ready";
-      me: AuthMeData;
-      trips: TripRecord[];
-    };
+const VALID_ACTIONS = new Set<TripReportType>([
+  "departure",
+  "checkpoint",
+  "incident",
+  "arrival",
+]);
 
-export function MyTripsContent() {
+function MyTripsInner() {
   const router = useRouter();
-  const [gateState, setGateState] = useState<DriverGateState>({
-    status: "loading",
-  });
+  const searchParams = useSearchParams();
 
-  const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
+  const paramTripId = searchParams.get("tripId")?.trim() || "";
+  const paramActionRaw = searchParams.get("action")?.trim() || "";
+  const paramAction = VALID_ACTIONS.has(paramActionRaw as TripReportType)
+    ? (paramActionRaw as TripReportType)
+    : null;
+
+  const [trips, setTrips] = useState<TripRecord[]>([]);
+  const [isLoadingTrips, setIsLoadingTrips] = useState(true);
+  const [tripsError, setTripsError] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<"all" | TripStatus>("all");
+
+  const [selectedTripId, setSelectedTripId] = useState<string>(paramTripId);
   const [detailData, setDetailData] = useState<{
     trip: TripRecord;
     reports: TripReportRecord[];
   } | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [detailError, setDetailError] = useState("");
+  const [isLoadingDetail, setIsLoadingDetail] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
 
-  // Report form states
-  const [activeReportType, setActiveReportType] =
-    useState<TripReportType>("checkpoint");
-  const [reportedLocation, setReportedLocation] = useState("");
-  const [description, setDescription] = useState("");
-  const [photoFile, setPhotoFile] = useState<File | null>(null);
-  const [fileInputKey, setFileInputKey] = useState(0);
-  const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState("");
-  const [submitSuccess, setSubmitSuccess] = useState("");
-  const [photoOpeningId, setPhotoOpeningId] = useState<string | null>(null);
-  const [photoError, setPhotoError] = useState("");
-  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [photoModalState, setPhotoModalState] = useState<{
+    url: string;
+    title: string;
+    subtitle: string;
+  } | null>(null);
+  const [refreshToken, setRefreshToken] = useState(0);
 
-  const loadSelectedTripDetail = useCallback(
-    async (tripId: string, signal?: AbortSignal) => {
-      const res = await fetchDriverTripDetail(tripId, signal);
-      if (signal?.aborted) return;
+  const loadTrips = useCallback(
+    async (signal?: AbortSignal) => {
+      setTripsError(null);
+      const res = await fetchDriverTrips(signal);
+      if (signal?.aborted) return null;
 
       if (!res.ok) {
-        if (res.status === 401) {
+        if (res.status === 401 || res.status === 403) {
           router.replace("/login");
-          return;
+          return null;
         }
-        setDetailError(res.message);
-        setDetailLoading(false);
-        return;
+        setTripsError(res.message);
+        setIsLoadingTrips(false);
+        return null;
       }
 
-      setDetailData(res.data);
-      setDetailError("");
-      setDetailLoading(false);
-
-      // Set sensible default action button for the trip state
-      if (res.data.trip.status === "scheduled") {
-        setActiveReportType("departure");
-      } else if (res.data.trip.status === "in_transit") {
-        setActiveReportType((prev) =>
-          prev === "departure" ? "checkpoint" : prev
-        );
-      }
+      setTrips(res.data.trips);
+      setIsLoadingTrips(false);
+      return res.data.trips;
     },
     [router]
   );
 
+  // Initial load of assigned trips
   useEffect(() => {
-    let active = true;
     const controller = new AbortController();
-
-    fetchCurrentUser(controller.signal).then(async (meRes) => {
-      if (!active || controller.signal.aborted) return;
-
-      if (!meRes.ok) {
-        if (meRes.status === 401 || meRes.status === 403) {
+    fetchDriverTrips(controller.signal).then((res) => {
+      if (controller.signal.aborted) return;
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
           router.replace("/login");
           return;
         }
-        setGateState({ status: "error", message: meRes.message });
+        setTripsError(res.message);
+        setIsLoadingTrips(false);
         return;
       }
 
-      if (meRes.data.user.account_type !== "driver") {
-        setGateState({
-          status: "forbidden",
-          message:
-            "Halaman Perjalanan Saya hanya dapat diakses oleh akun Driver.",
+      const fetched = res.data.trips;
+      setTrips(fetched);
+      setIsLoadingTrips(false);
+
+      if (fetched.length > 0) {
+        setSelectedTripId((prev) => {
+          if (paramTripId && fetched.some((t) => t.id === paramTripId)) {
+            return paramTripId;
+          }
+          if (prev && fetched.some((t) => t.id === prev)) {
+            return prev;
+          }
+          return (
+            fetched.find((t) => t.status === "in_transit")?.id ??
+            fetched.find((t) => t.status === "scheduled")?.id ??
+            fetched[0].id
+          );
         });
-        return;
-      }
-
-      const tripsRes = await fetchDriverTrips(controller.signal);
-      if (!active || controller.signal.aborted) return;
-
-      if (!tripsRes.ok) {
-        if (tripsRes.status === 401) {
-          router.replace("/login");
-          return;
-        }
-        setGateState({ status: "error", message: tripsRes.message });
-        return;
-      }
-
-      const trips = tripsRes.data.trips;
-      setGateState({ status: "ready", me: meRes.data, trips });
-
-      const preferred =
-        trips.find((t) => t.status === "in_transit") ??
-        trips.find((t) => t.status === "scheduled") ??
-        trips[0] ??
-        null;
-
-      if (preferred) {
-        setSelectedTripId(preferred.id);
-        setDetailLoading(true);
-        loadSelectedTripDetail(preferred.id, controller.signal);
       }
     });
+    return () => controller.abort();
+  }, [paramTripId, refreshToken, router]);
 
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [router, loadSelectedTripDetail]);
-
-  async function refreshDriverWorkspace(focusTripId?: string) {
-    const tripsRes = await fetchDriverTrips();
-    if (!tripsRes.ok) return;
-
-    setGateState((prev) =>
-      prev.status === "ready"
-        ? { ...prev, trips: tripsRes.data.trips }
-        : prev
-    );
-
-    const targetId = focusTripId ?? selectedTripId;
-    if (targetId) {
-      setDetailLoading(true);
-      await loadSelectedTripDetail(targetId);
-    }
-  }
+  // Load selected trip detail
+  useEffect(() => {
+    if (!selectedTripId) return;
+    const controller = new AbortController();
+    fetchDriverTripDetail(selectedTripId, controller.signal).then((res) => {
+      if (controller.signal.aborted) return;
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          router.replace("/login");
+          return;
+        }
+        setDetailError(res.message);
+        setDetailData(null);
+        setIsLoadingDetail(false);
+        return;
+      }
+      setDetailData(res.data);
+      setDetailError(null);
+      setIsLoadingDetail(false);
+    });
+    return () => controller.abort();
+  }, [selectedTripId, refreshToken, router]);
 
   function handleSelectTrip(tripId: string) {
     setSelectedTripId(tripId);
-    setDetailLoading(true);
-    setDetailError("");
-    setSubmitError("");
-    setSubmitSuccess("");
-    setPhotoError("");
-    loadSelectedTripDetail(tripId);
+    setDetailError(null);
+    setIsLoadingDetail(true);
+    if (window.innerWidth < 1024) {
+      setTimeout(() => {
+        document
+          .getElementById("driver-trip-detail-panel")
+          ?.scrollIntoView({
+            behavior: "smooth",
+            block: "start",
+          });
+      }, 80);
+    }
   }
 
-  function handlePhotoChange(event: React.ChangeEvent<HTMLInputElement>) {
-    const selected = event.target.files?.[0] ?? null;
-    if (!selected) {
-      setPhotoFile(null);
-      return;
+  async function handleRefresh() {
+    setIsLoadingTrips(true);
+    if (selectedTripId) {
+      setIsLoadingDetail(true);
     }
-
-    const allowedTypes = ["image/jpeg", "image/jpg", "image/png"];
-    if (!allowedTypes.includes(selected.type)) {
-      setSubmitError("Foto laporan hanya boleh berformat JPG, JPEG, atau PNG.");
-      setPhotoFile(null);
-      setFileInputKey((k) => k + 1);
-      return;
-    }
-
-    if (selected.size > 10 * 1024 * 1024) {
-      setSubmitError("Ukuran foto laporan maksimal 10 MB.");
-      setPhotoFile(null);
-      setFileInputKey((k) => k + 1);
-      return;
-    }
-
-    setSubmitError("");
-    setPhotoFile(selected);
+    setRefreshToken((prev) => prev + 1);
   }
 
-  async function handleReportSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!detailData) return;
-
-    setSubmitError("");
-    setSubmitSuccess("");
-
-    if (!reportedLocation.trim()) {
-      setSubmitError("Lokasi saat ini wajib diisi secara manual.");
-      return;
-    }
-
-    setSubmitting(true);
-    const res = await submitDriverTripReport(detailData.trip.id, {
-      report_type: activeReportType,
-      reported_location: reportedLocation.trim(),
-      description: description.trim() || undefined,
-      photo: photoFile,
+  async function handleReportSubmitted(updated: {
+    trip: TripRecord;
+    reports: TripReportRecord[];
+    message: string;
+  }) {
+    setDetailData({
+      trip: updated.trip,
+      reports: updated.reports,
     });
-    setSubmitting(false);
-
-    if (!res.ok) {
-      setSubmitError(res.message);
-      return;
-    }
-
-    setSubmitSuccess(res.message || "Laporan perjalanan berhasil dikirim.");
-    setReportedLocation("");
-    setDescription("");
-    setPhotoFile(null);
-    setFileInputKey((k) => k + 1);
-
-    await refreshDriverWorkspace(detailData.trip.id);
+    await loadTrips();
   }
 
-  async function handleOpenReportPhoto(report: TripReportRecord) {
-    if (!report.photo_download_url) return;
-    setPhotoError("");
-    setPhotoOpeningId(report.id);
-    const result = await openAuthorizedDocument(report.photo_download_url, {
-      download: false,
-    });
-    setPhotoOpeningId(null);
-    if (!result.ok) {
-      setPhotoError(result.message);
-    }
-  }
+  const groupedTrips = useMemo(() => {
+    const filterMatches = (t: TripRecord) =>
+      statusFilter === "all" || t.status === statusFilter;
 
-  async function handleLogout() {
-    setIsLoggingOut(true);
-    await logoutUser();
-    router.replace("/login");
-  }
+    return {
+      in_transit: trips.filter(
+        (t) => t.status === "in_transit" && filterMatches(t)
+      ),
+      scheduled: trips.filter(
+        (t) => t.status === "scheduled" && filterMatches(t)
+      ),
+      completed: trips.filter(
+        (t) => t.status === "completed" && filterMatches(t)
+      ),
+      cancelled: trips.filter(
+        (t) => t.status === "cancelled" && filterMatches(t)
+      ),
+    };
+  }, [trips, statusFilter]);
 
-  if (gateState.status === "loading") {
-    return (
-      <main className="mx-auto max-w-6xl px-6 py-12">
-        <div className="rounded-2xl border border-zinc-200 bg-white p-8 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-          <div className="h-6 w-48 animate-pulse rounded bg-zinc-200 dark:bg-zinc-800" />
-          <div className="mt-4 h-4 w-72 animate-pulse rounded bg-zinc-100 dark:bg-zinc-800/70" />
-        </div>
-      </main>
-    );
-  }
-
-  if (gateState.status === "forbidden" || gateState.status === "error") {
-    return (
-      <main className="mx-auto max-w-2xl px-6 py-16">
-        <div className="rounded-2xl border border-red-200 bg-white p-8 shadow-sm dark:border-red-900/60 dark:bg-zinc-900">
-          <h1 className="text-xl font-semibold text-zinc-950 dark:text-zinc-50">
-            {gateState.status === "forbidden"
-              ? "Akses Ditolak"
-              : "Gagal Memuat Perjalanan"}
-          </h1>
-          <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
-            {gateState.message}
-          </p>
-          <div className="mt-6">
-            <Link
-              href="/dashboard"
-              className="rounded-xl border border-zinc-300 px-4 py-2.5 text-sm font-semibold text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
-            >
-              Kembali ke Dashboard
-            </Link>
-          </div>
-        </div>
-      </main>
-    );
-  }
-
-  const { me, trips } = gateState;
-  const activeTrips = trips.filter((t) => t.status === "in_transit");
-  const upcomingTrips = trips.filter((t) => t.status === "scheduled");
-  const historyTrips = trips.filter(
-    (t) => t.status === "completed" || t.status === "cancelled"
+  const counts = useMemo(
+    () => ({
+      all: trips.length,
+      in_transit: trips.filter((t) => t.status === "in_transit").length,
+      scheduled: trips.filter((t) => t.status === "scheduled").length,
+      completed: trips.filter((t) => t.status === "completed").length,
+      cancelled: trips.filter((t) => t.status === "cancelled").length,
+    }),
+    [trips]
   );
 
-  const renderTripCard = (trip: TripRecord) => {
-    const isSelected = trip.id === selectedTripId;
-    return (
-      <button
-        key={trip.id}
-        type="button"
-        onClick={() => handleSelectTrip(trip.id)}
-        className={`w-full rounded-2xl border p-4 text-left transition ${
-          isSelected
-            ? "border-blue-500 bg-blue-50/70 ring-2 ring-blue-500/20 dark:border-blue-500 dark:bg-blue-950/30"
-            : "border-zinc-200 bg-white hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-700"
-        }`}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <TripStatusBadge status={trip.status} />
-          <span className="text-xs text-zinc-500 dark:text-zinc-400">
-            {trip.vehicle?.plate_number ?? "-"}
-          </span>
-        </div>
-        <p className="mt-2 font-semibold text-zinc-950 dark:text-zinc-50">
-          {trip.origin_location} → {trip.destination_location}
-        </p>
-        <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
-          Rencana berangkat: {formatTripDateTime(trip.planned_departure_at)}
-        </p>
-      </button>
-    );
-  };
+  const visibleGroups: Array<{
+    key: TripStatus;
+    title: string;
+    items: TripRecord[];
+  }> = (
+    [
+      {
+        key: "in_transit",
+        title: "Sedang Berjalan",
+        items: groupedTrips.in_transit,
+      },
+      {
+        key: "scheduled",
+        title: "Dijadwalkan",
+        items: groupedTrips.scheduled,
+      },
+      {
+        key: "completed",
+        title: "Selesai",
+        items: groupedTrips.completed,
+      },
+      {
+        key: "cancelled",
+        title: "Dibatalkan",
+        items: groupedTrips.cancelled,
+      },
+    ] as Array<{ key: TripStatus; title: string; items: TripRecord[] }>
+  ).filter((g) => g.items.length > 0);
 
   return (
-    <main className="mx-auto max-w-6xl space-y-6 px-6 py-10">
-      {/* Header */}
-      <header className="flex flex-col gap-4 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-medium text-zinc-500 dark:text-zinc-400">
-            <Link
-              href="/dashboard"
-              className="hover:text-blue-600 dark:hover:text-blue-400"
-            >
-              Dashboard
-            </Link>
-            <span>/</span>
-            <span className="text-zinc-900 dark:text-zinc-100">
-              Perjalanan Saya
-            </span>
-          </div>
-          <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-zinc-950 dark:text-zinc-50">
-            Perjalanan Saya —{" "}
-            {me.driver_profile?.full_name ?? me.user.username}
-          </h1>
-          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-            Pantau jadwal tugas dari perusahaan dan kirim laporan keberangkatan,
-            checkpoint, insiden, serta kedatangan secara manual.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Link
-            href="/dashboard"
-            className="rounded-xl border border-zinc-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
-          >
-            Dashboard
-          </Link>
+    <div className="space-y-6">
+      <ConsolePageHeader
+        eyebrow="Operasional Tugas Pengemudi"
+        title="Perjalanan Saya"
+        description="Daftar perjalanan yang ditugaskan perusahaan kepada Anda. Pilih perjalanan untuk melihat rincian armada dan mengirim laporan lapangan."
+        actions={
           <button
             type="button"
-            onClick={handleLogout}
-            disabled={isLoggingOut}
-            className="rounded-xl border border-zinc-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+            onClick={() => void handleRefresh()}
+            disabled={isLoadingTrips}
+            className={`${consoleSecondaryBtnClass} min-h-11 sm:min-h-10`}
           >
-            {isLoggingOut ? "Keluar..." : "Keluar"}
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${isLoadingTrips ? "animate-spin" : ""}`}
+              strokeWidth={1.8}
+              aria-hidden="true"
+            />
+            <span>Muat Ulang</span>
           </button>
-        </div>
-      </header>
+        }
+      />
 
-      {trips.length === 0 ? (
-        <section className="rounded-2xl border border-dashed border-zinc-300 bg-white p-10 text-center dark:border-zinc-700 dark:bg-zinc-900">
-          <p className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+      {tripsError && (
+        <ConsoleAlert tone="error" title="Gagal Memuat Daftar Perjalanan">
+          {tripsError}
+        </ConsoleAlert>
+      )}
+
+      {isLoadingTrips ? (
+        <div className="flex items-center gap-3 rounded-[6px] border border-[#18324B]/16 bg-[#FBF9F4] px-5 py-10 text-sm text-[#18324B]/74">
+          <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#18324B] border-t-transparent" />
+          <span>Memuat perjalanan yang ditugaskan...</span>
+        </div>
+      ) : trips.length === 0 ? (
+        <section className={`${consolePanelClass} px-5 py-10 text-center`}>
+          <p className="text-base font-bold text-[#18324B]">
             Belum ada perjalanan yang ditugaskan kepada Anda.
           </p>
-          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-            Perjalanan akan muncul di sini setelah perusahaan menjadwalkan dan
-            menugaskan Anda sebagai pengemudi.
+          <p className="mx-auto mt-1.5 max-w-lg text-sm leading-relaxed text-[#18324B]/72">
+            Perusahaan pengelola belum menugaskan perjalanan aktif atau terjadwal pada akun Anda.
           </p>
         </section>
       ) : (
-        <div className="grid gap-6 lg:grid-cols-12">
-          {/* Left column: Categorized trip list */}
-          <aside className="space-y-5 lg:col-span-5">
-            {activeTrips.length > 0 && (
-              <section className="space-y-2.5">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-                  Sedang Berjalan ({activeTrips.length})
-                </h2>
-                <div className="space-y-2.5">
-                  {activeTrips.map(renderTripCard)}
-                </div>
-              </section>
-            )}
+        <>
+          {/* Filter Status Bar */}
+          <div
+            role="group"
+            aria-label="Filter status perjalanan"
+            className="flex flex-wrap gap-2"
+          >
+            {(
+              [
+                { value: "all", label: `Semua (${counts.all})` },
+                {
+                  value: "in_transit",
+                  label: `Sedang Berjalan (${counts.in_transit})`,
+                },
+                {
+                  value: "scheduled",
+                  label: `Dijadwalkan (${counts.scheduled})`,
+                },
+                { value: "completed", label: `Selesai (${counts.completed})` },
+                {
+                  value: "cancelled",
+                  label: `Dibatalkan (${counts.cancelled})`,
+                },
+              ] as const
+            ).map((tab) => {
+              const active = statusFilter === tab.value;
+              return (
+                <button
+                  key={tab.value}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.value)}
+                  className={`min-h-11 cursor-pointer rounded-[6px] border px-3.5 py-2 text-xs font-semibold transition-colors sm:min-h-9 ${
+                    active
+                      ? "border-[#18324B] bg-[#18324B] text-[#F4F1E8]"
+                      : "border-[#18324B]/22 bg-[#FBF9F4] text-[#18324B] hover:bg-[#ECE7DA]"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
 
-            <section className="space-y-2.5">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-                Terjadwal / Mendatang ({upcomingTrips.length})
-              </h2>
-              {upcomingTrips.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-zinc-200 p-4 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-                  Tidak ada perjalanan terjadwal.
-                </p>
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+            {/* Categorized Trip List */}
+            <aside className="space-y-5 lg:col-span-5">
+              {visibleGroups.length === 0 ? (
+                <div className={`${consolePanelClass} p-6 text-center text-sm text-[#18324B]/72`}>
+                  Tidak ada perjalanan dengan status yang dipilih.
+                </div>
               ) : (
-                <div className="space-y-2.5">
-                  {upcomingTrips.map(renderTripCard)}
-                </div>
-              )}
-            </section>
+                visibleGroups.map((group) => (
+                  <section key={group.key} className="space-y-2.5">
+                    <h2 className="text-xs font-bold uppercase tracking-[0.08em] text-[#18324B]/72">
+                      {group.title} ({group.items.length})
+                    </h2>
 
-            <section className="space-y-2.5">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                Riwayat Perjalanan ({historyTrips.length})
-              </h2>
-              {historyTrips.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-zinc-200 p-4 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-                  Belum ada riwayat perjalanan selesai atau dibatalkan.
-                </p>
-              ) : (
-                <div className="space-y-2.5">
-                  {historyTrips.map(renderTripCard)}
-                </div>
-              )}
-            </section>
-          </aside>
+                    <div className="space-y-2.5">
+                      {group.items.map((trip) => {
+                        const isSelected = trip.id === selectedTripId;
+                        return (
+                          <button
+                            key={trip.id}
+                            type="button"
+                            onClick={() => handleSelectTrip(trip.id)}
+                            className={`w-full cursor-pointer rounded-[6px] border p-4 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8754D] ${
+                              isSelected
+                                ? "border-2 border-[#C8754D] bg-[#FBF9F4]"
+                                : "border-[#18324B]/18 bg-[#FBF9F4] hover:border-[#18324B]/40 hover:bg-[#ECE7DA]/45"
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <DriverTripStatusBadge status={trip.status} />
+                              <span className="font-mono text-[11px] font-semibold text-[#18324B]/65">
+                                {formatTripShortCode(trip.id)}
+                              </span>
+                            </div>
 
-          {/* Right column: Selected trip detail + report form + timeline */}
-          <section className="lg:col-span-7">
-            {detailLoading ? (
-              <div className="rounded-2xl border border-zinc-200 bg-white p-8 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-                <div className="h-5 w-48 animate-pulse rounded bg-zinc-200 dark:bg-zinc-800" />
-                <div className="mt-4 h-24 animate-pulse rounded-xl bg-zinc-100 dark:bg-zinc-800/70" />
-              </div>
-            ) : detailError ? (
-              <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300">
-                {detailError}
-              </div>
-            ) : detailData ? (
-              <div className="space-y-6 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-                {/* Detail Header */}
-                <div className="space-y-2 border-b border-zinc-200 pb-4 dark:border-zinc-800">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <TripStatusBadge status={detailData.trip.status} />
-                    {detailData.trip.vehicle && (
-                      <InspectionStatusBadge
-                        status={detailData.trip.vehicle.inspection_status}
-                      />
-                    )}
-                    {detailData.trip.company_name && (
-                      <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                        · {detailData.trip.company_name}
-                      </span>
-                    )}
-                  </div>
-                  <h2 className="text-xl font-bold text-zinc-950 dark:text-zinc-50">
-                    {detailData.trip.origin_location} →{" "}
-                    {detailData.trip.destination_location}
-                  </h2>
-                </div>
+                            <p className="mt-2 text-sm font-bold leading-snug text-[#18324B]">
+                              {trip.origin_location} → {trip.destination_location}
+                            </p>
 
-                {/* Trip Info */}
-                <div className="grid gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-xs dark:border-zinc-800 dark:bg-zinc-800/40 sm:grid-cols-2">
-                  <div>
-                    <p className="text-zinc-500 dark:text-zinc-400">Armada</p>
-                    <p className="mt-0.5 font-semibold text-zinc-900 dark:text-zinc-100">
-                      {detailData.trip.vehicle
-                        ? `${detailData.trip.vehicle.plate_number} (${detailData.trip.vehicle.vehicle_type})`
-                        : "-"}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-zinc-500 dark:text-zinc-400">
-                      Kapasitas Ditawarkan
-                    </p>
-                    <p className="mt-0.5 font-semibold text-zinc-900 dark:text-zinc-100">
-                      {detailData.trip.offered_weight_kg.toLocaleString(
-                        "id-ID"
-                      )}{" "}
-                      kg · {detailData.trip.offered_volume_m3} m³
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-zinc-500 dark:text-zinc-400">
-                      Rencana Berangkat → Tiba
-                    </p>
-                    <p className="mt-0.5 font-medium text-zinc-900 dark:text-zinc-100">
-                      {formatTripDateTime(
-                        detailData.trip.planned_departure_at
-                      )}{" "}
-                      →{" "}
-                      {formatTripDateTime(detailData.trip.planned_arrival_at)}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-zinc-500 dark:text-zinc-400">
-                      Waktu Aktual
-                    </p>
-                    <p className="mt-0.5 font-medium text-zinc-900 dark:text-zinc-100">
-                      {detailData.trip.actual_departure_at
-                        ? `Berangkat ${formatTripDateTime(
-                            detailData.trip.actual_departure_at
-                          )}`
-                        : "Belum berangkat"}
-                      {detailData.trip.actual_arrival_at
-                        ? ` · Tiba ${formatTripDateTime(
-                            detailData.trip.actual_arrival_at
-                          )}`
-                        : ""}
-                    </p>
-                  </div>
-                  {(detailData.trip.origin_address ||
-                    detailData.trip.destination_address) && (
-                    <div className="sm:col-span-2">
-                      <p className="text-zinc-500 dark:text-zinc-400">
-                        Alamat Muat & Bongkar
-                      </p>
-                      <p className="mt-0.5 text-zinc-800 dark:text-zinc-200">
-                        Asal: {detailData.trip.origin_address ?? "-"} | Tujuan:{" "}
-                        {detailData.trip.destination_address ?? "-"}
-                      </p>
+                            <div className="mt-2 space-y-1 text-xs text-[#18324B]/72">
+                              <p>
+                                Kendaraan:{" "}
+                                <span className="font-mono font-semibold text-[#18324B]">
+                                  {trip.vehicle?.plate_number || "-"}
+                                </span>{" "}
+                                {trip.vehicle?.vehicle_type
+                                  ? `(${trip.vehicle.vehicle_type})`
+                                  : ""}
+                              </p>
+                              <p>
+                                Berangkat:{" "}
+                                <span className="font-medium text-[#18324B]">
+                                  {formatDriverDateTime(
+                                    trip.planned_departure_at
+                                  )}
+                                </span>
+                              </p>
+                              <p>
+                                Estimasi tiba:{" "}
+                                {formatDriverDateTime(trip.planned_arrival_at)}
+                              </p>
+                            </div>
+
+                            <div className="mt-3 flex items-center justify-between border-t border-[#18324B]/10 pt-2.5 text-xs">
+                              <span className="text-[#18324B]/65">
+                                {(trip.reports ?? []).length} laporan tercatat
+                              </span>
+                              <span
+                                className={`font-semibold ${
+                                  isSelected
+                                    ? "text-[#9A4B28]"
+                                    : "text-[#18324B]"
+                                }`}
+                              >
+                                {isSelected
+                                  ? "Sedang dibuka"
+                                  : "Buka detail →"}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
-                  )}
+                  </section>
+                ))
+              )}
+            </aside>
+
+            {/* Selected Trip Detail + Report Form + Report History */}
+            <section
+              id="driver-trip-detail-panel"
+              className="lg:col-span-7"
+            >
+              {isLoadingDetail ? (
+                <div className={`${consolePanelClass} flex items-center gap-3 p-6 text-sm text-[#18324B]/74`}>
+                  <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#18324B] border-t-transparent" />
+                  <span>Memuat detail perjalanan...</span>
                 </div>
-
-                {/* Contextual Report Form */}
-                {(detailData.trip.status === "scheduled" ||
-                  detailData.trip.status === "in_transit") && (
-                  <form
-                    onSubmit={handleReportSubmit}
-                    className="space-y-4 rounded-2xl border border-blue-200 bg-blue-50/40 p-5 dark:border-blue-900/50 dark:bg-blue-950/20"
-                  >
-                    <div>
-                      <h3 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
-                        Kirim Laporan Perjalanan
-                      </h3>
-                      <p className="mt-0.5 text-xs text-zinc-600 dark:text-zinc-400">
-                        Waktu pencatatan ditentukan otomatis oleh server. Lokasi
-                        diisi secara manual tanpa pelacakan GPS.
-                      </p>
-                    </div>
-
-                    {submitError && (
-                      <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
-                        {submitError}
+              ) : detailError ? (
+                <ConsoleAlert tone="error" title="Gagal Memuat Detail Perjalanan">
+                  {detailError}
+                </ConsoleAlert>
+              ) : detailData ? (
+                <div className={`${consolePanelClass} space-y-6 p-4 sm:p-6`}>
+                  {/* A. Primary Information */}
+                  <div className="space-y-3 border-b border-[#18324B]/14 pb-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <DriverTripStatusBadge status={detailData.trip.status} />
+                        <span className="font-mono text-xs font-semibold text-[#18324B]/68">
+                          {formatTripShortCode(detailData.trip.id)}
+                        </span>
                       </div>
-                    )}
-
-                    {submitSuccess && (
-                      <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
-                        {submitSuccess}
-                      </div>
-                    )}
-
-                    {/* Action Type Selector */}
-                    <div className="flex flex-wrap gap-2">
-                      {detailData.trip.status === "scheduled" ? (
-                        <button
-                          type="button"
-                          onClick={() => setActiveReportType("departure")}
-                          className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                            activeReportType === "departure"
-                              ? "bg-blue-600 text-white"
-                              : "border border-zinc-300 bg-white text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
-                          }`}
-                        >
-                          Laporkan Keberangkatan
-                        </button>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => setActiveReportType("checkpoint")}
-                            className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                              activeReportType === "checkpoint"
-                                ? "bg-indigo-600 text-white"
-                                : "border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
-                            }`}
-                          >
-                            Kirim Checkpoint
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setActiveReportType("incident")}
-                            className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                              activeReportType === "incident"
-                                ? "bg-red-600 text-white"
-                                : "border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
-                            }`}
-                          >
-                            Laporkan Insiden
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setActiveReportType("arrival")}
-                            className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                              activeReportType === "arrival"
-                                ? "bg-emerald-600 text-white"
-                                : "border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
-                            }`}
-                          >
-                            Laporkan Kedatangan
-                          </button>
-                        </>
+                      {detailData.trip.company_name && (
+                        <span className="text-xs font-semibold text-[#18324B]/78">
+                          Penugasan: {detailData.trip.company_name}
+                        </span>
                       )}
                     </div>
 
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                        Lokasi Saat Ini (Manual){" "}
-                        <span className="text-red-500">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={reportedLocation}
-                        onChange={(e) => setReportedLocation(e.target.value)}
-                        placeholder="Contoh: Gerbang Tol Cikampek KM 70 / Gudang Tujuan Surabaya"
-                        className="w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 outline-none focus:border-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
-                      />
-                    </div>
+                    <h2 className="text-xl font-bold tracking-tight text-[#18324B]">
+                      {detailData.trip.origin_location} →{" "}
+                      {detailData.trip.destination_location}
+                    </h2>
 
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                        Catatan / Keterangan (Opsional)
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={description}
-                        onChange={(e) => setDescription(e.target.value)}
-                        placeholder={
-                          activeReportType === "incident"
-                            ? "Jelaskan kendala/insiden yang terjadi..."
-                            : "Tambahkan catatan kondisi muatan, dokumen, atau rute..."
-                        }
-                        className="w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-900 outline-none focus:border-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                        Foto Dokumentasi (Opsional, JPG/JPEG/PNG maks. 10 MB)
-                      </label>
-                      <input
-                        key={fileInputKey}
-                        type="file"
-                        accept=".jpg,.jpeg,.png,image/jpeg,image/png"
-                        onChange={handlePhotoChange}
-                        className="block w-full text-xs text-zinc-600 file:mr-3 file:rounded-lg file:border-0 file:bg-zinc-200 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-zinc-800 hover:file:bg-zinc-300 dark:text-zinc-400 dark:file:bg-zinc-700 dark:file:text-zinc-100"
-                      />
-                    </div>
-
-                    <div className="flex justify-end">
-                      <button
-                        type="submit"
-                        disabled={submitting}
-                        className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:opacity-60"
-                      >
-                        {submitting
-                          ? "Mengirim Laporan..."
-                          : activeReportType === "departure"
-                          ? "Kirim Laporan Keberangkatan"
-                          : activeReportType === "checkpoint"
-                          ? "Kirim Checkpoint"
-                          : activeReportType === "incident"
-                          ? "Kirim Laporan Insiden"
-                          : "Kirim Laporan Kedatangan"}
-                      </button>
-                    </div>
-                  </form>
-                )}
-
-                {/* Reports Timeline */}
-                <section className="space-y-3">
-                  <h3 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
-                    Riwayat Laporan ({detailData.reports.length})
-                  </h3>
-
-                  {photoError && (
-                    <p className="text-xs text-red-600 dark:text-red-400">
-                      {photoError}
+                    <p className="rounded-[4px] border border-[#18324B]/12 bg-[#F4F1E8] px-3 py-2 text-xs leading-relaxed text-[#18324B]/80">
+                      {
+                        formatDriverTripStatusHuman(detailData.trip.status)
+                          .helper
+                      }
                     </p>
+                  </div>
+
+                  {/* B. Actual Schedule, Vehicle & Address Info */}
+                  <dl className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+                    <div className="rounded-[4px] border border-[#18324B]/12 bg-[#F4F1E8] p-3.5">
+                      <dt className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-[#18324B]/60">
+                        <Truck className="h-3.5 w-3.5 text-[#C8754D]" />
+                        <span>Kendaraan Penugasan</span>
+                      </dt>
+                      <dd className="mt-1.5 font-mono text-sm font-bold text-[#18324B]">
+                        {detailData.trip.vehicle?.plate_number || "-"}
+                      </dd>
+                      <dd className="mt-0.5 text-[#18324B]/75">
+                        {detailData.trip.vehicle?.vehicle_type || "-"} · Status:{" "}
+                        {formatDriverVehicleOperationalHuman(
+                          detailData.trip.vehicle?.status
+                        )}
+                      </dd>
+                      {detailData.trip.vehicle && (
+                        <dd className="mt-2 space-y-1">
+                          <DriverVehicleInspectionBadge
+                            status={detailData.trip.vehicle.inspection_status}
+                          />
+                          <p className="text-[11px] leading-snug text-[#18324B]/68">
+                            {
+                              formatDriverVehicleInspectionHuman(
+                                detailData.trip.vehicle.inspection_status
+                              ).helper
+                            }
+                          </p>
+                        </dd>
+                      )}
+                    </div>
+
+                    <div className="rounded-[4px] border border-[#18324B]/12 bg-[#F4F1E8] p-3.5">
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#18324B]/60">
+                        Jadwal &amp; Waktu Aktual
+                      </dt>
+                      <dd className="mt-1.5 space-y-1 text-[#18324B]/82">
+                        <p>
+                          <span className="font-semibold text-[#18324B]">
+                            Rencana berangkat:{" "}
+                          </span>
+                          {formatDriverDateTime(
+                            detailData.trip.planned_departure_at
+                          )}
+                        </p>
+                        <p>
+                          <span className="font-semibold text-[#18324B]">
+                            Perkiraan tiba:{" "}
+                          </span>
+                          {formatDriverDateTime(
+                            detailData.trip.planned_arrival_at
+                          )}
+                        </p>
+                        <p>
+                          <span className="font-semibold text-[#18324B]">
+                            Berangkat aktual:{" "}
+                          </span>
+                          {detailData.trip.actual_departure_at
+                            ? formatDriverDateTime(
+                                detailData.trip.actual_departure_at
+                              )
+                            : "Belum tercatat"}
+                        </p>
+                        {detailData.trip.actual_arrival_at && (
+                          <p>
+                            <span className="font-semibold text-[#18324B]">
+                              Tiba aktual:{" "}
+                            </span>
+                            {formatDriverDateTime(
+                              detailData.trip.actual_arrival_at
+                            )}
+                          </p>
+                        )}
+                      </dd>
+                    </div>
+
+                    <div className="rounded-[4px] border border-[#18324B]/12 bg-[#F4F1E8] p-3.5">
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#18324B]/60">
+                        Kapasitas Angkut Ditawarkan
+                      </dt>
+                      <dd className="mt-1 font-mono text-sm font-bold text-[#18324B]">
+                        {detailData.trip.offered_weight_kg.toLocaleString(
+                          "id-ID"
+                        )}{" "}
+                        kg · {detailData.trip.offered_volume_m3} m³
+                      </dd>
+                    </div>
+
+                    <div className="rounded-[4px] border border-[#18324B]/12 bg-[#F4F1E8] p-3.5">
+                      <dt className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-[#18324B]/60">
+                        <MapPin className="h-3.5 w-3.5 text-[#C8754D]" />
+                        <span>Titik Alamat Muat &amp; Bongkar</span>
+                      </dt>
+                      <dd className="mt-1 space-y-1 text-[#18324B]/82">
+                        <p>
+                          <span className="font-semibold text-[#18324B]">
+                            Asal:{" "}
+                          </span>
+                          {detailData.trip.origin_address ||
+                            detailData.trip.origin_location}
+                        </p>
+                        <p>
+                          <span className="font-semibold text-[#18324B]">
+                            Tujuan:{" "}
+                          </span>
+                          {detailData.trip.destination_address ||
+                            detailData.trip.destination_location}
+                        </p>
+                      </dd>
+                    </div>
+                  </dl>
+
+                  {/* C. Contextual Trip Reporting Form */}
+                  {detailData.trip.status === "scheduled" ||
+                  detailData.trip.status === "in_transit" ? (
+                    <DriverTripReportForm
+                      key={`${detailData.trip.id}-${detailData.trip.status}-${
+                        paramAction ?? ""
+                      }`}
+                      trip={detailData.trip}
+                      preferredAction={paramAction}
+                      onReportSubmitted={(res) => void handleReportSubmitted(res)}
+                    />
+                  ) : (
+                    <div className="rounded-[6px] border border-[#18324B]/16 bg-[#ECE7DA]/65 px-4 py-3 text-xs text-[#18324B]/80">
+                      {detailData.trip.status === "completed"
+                        ? "Perjalanan ini sudah berstatus Selesai. Formulir laporan baru ditutup dan riwayat tetap dapat diperiksa di bawah."
+                        : "Perjalanan ini dibatalkan oleh perusahaan dan tidak dapat menerima laporan."}
+                    </div>
                   )}
 
-                  {detailData.reports.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-zinc-200 p-5 text-center text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-                      Belum ada laporan yang dikirim untuk perjalanan ini.
+                  {/* D. Reports History for This Trip */}
+                  <section className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <ClipboardList
+                          className="h-4 w-4 text-[#C8754D]"
+                          strokeWidth={1.8}
+                        />
+                        <h3 className="text-sm font-bold text-[#18324B]">
+                          Riwayat Laporan Perjalanan ({detailData.reports.length})
+                        </h3>
+                      </div>
                     </div>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {detailData.reports.map((report) => (
-                        <div
-                          key={report.id}
-                          className="rounded-xl border border-zinc-200 p-3.5 dark:border-zinc-800"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                              <ReportTypeBadge type={report.report_type} />
-                              <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                                {report.reported_location}
+
+                    {detailData.reports.length === 0 ? (
+                      <div className="rounded-[6px] border border-dashed border-[#18324B]/24 bg-[#F4F1E8]/55 px-4 py-7 text-center text-xs text-[#18324B]/70">
+                        Belum ada laporan perjalanan yang dikirim untuk tugas ini.
+                      </div>
+                    ) : (
+                      <ul className="space-y-2.5">
+                        {detailData.reports.map((report) => (
+                          <li
+                            key={report.id}
+                            className="rounded-[6px] border border-[#18324B]/15 bg-[#F4F1E8]/55 p-3.5 text-xs"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <DriverReportTypeBadge
+                                  type={report.report_type}
+                                />
+                                <span className="font-semibold text-[#18324B]">
+                                  {report.reported_location}
+                                </span>
+                              </div>
+                              <span className="font-mono text-[11px] text-[#18324B]/64">
+                                {formatDriverDateTime(report.reported_at)}
                               </span>
                             </div>
-                            <span className="text-xs text-zinc-500 dark:text-zinc-400">
-                              {formatTripDateTime(report.reported_at)}
-                            </span>
-                          </div>
-                          {report.description && (
-                            <p className="mt-1.5 text-xs text-zinc-600 dark:text-zinc-400">
-                              {report.description}
-                            </p>
-                          )}
-                          {report.has_photo && report.photo_download_url && (
-                            <div className="mt-2">
-                              <button
-                                type="button"
-                                disabled={photoOpeningId === report.id}
-                                onClick={() => handleOpenReportPhoto(report)}
-                                className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-60 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
-                              >
-                                {photoOpeningId === report.id
-                                  ? "Membuka foto..."
-                                  : "Lihat Foto Laporan"}
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </section>
-              </div>
-            ) : null}
-          </section>
-        </div>
+
+                            {report.description && (
+                              <p className="mt-2 leading-relaxed text-[#18324B]/84">
+                                {report.description}
+                              </p>
+                            )}
+
+                            {report.has_photo && report.photo_download_url && (
+                              <div className="mt-2.5">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPhotoModalState({
+                                      url: report.photo_download_url!,
+                                      title: `Foto Bukti · ${report.reported_location}`,
+                                      subtitle: `${formatDriverDateTime(
+                                        report.reported_at
+                                      )}`,
+                                    })
+                                  }
+                                  className={`${consoleSecondaryBtnClass} min-h-11 px-3 py-1.5 text-xs sm:min-h-9`}
+                                >
+                                  <Camera
+                                    className="h-3.5 w-3.5"
+                                    strokeWidth={1.8}
+                                  />
+                                  <span>Lihat Foto Bukti</span>
+                                </button>
+                              </div>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                </div>
+              ) : null}
+            </section>
+          </div>
+        </>
       )}
-    </main>
+
+      {photoModalState && (
+        <DriverAuthorizedPhotoModal
+          photoUrl={photoModalState.url}
+          title={photoModalState.title}
+          subtitle={photoModalState.subtitle}
+          onClose={() => setPhotoModalState(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+export function MyTripsContent() {
+  return (
+    <DriverWorkspaceShell>
+      <MyTripsInner />
+    </DriverWorkspaceShell>
   );
 }

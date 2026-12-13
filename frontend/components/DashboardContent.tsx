@@ -15,18 +15,16 @@ import {
 } from "lucide-react";
 import {
   fetchCurrentUser,
-  logoutUser,
-  type AccountType,
   type AuthMeData,
 } from "@/lib/api/auth";
-import { formatLicenseTypeLabel } from "@/lib/api/drivers";
 import { CompanyVerificationSection } from "@/components/CompanyVerificationSection";
 import { CompanyShipmentSummarySection } from "@/components/CompanyShipmentSummarySection";
 import { AdminWorkspaceShell } from "@/components/AdminWorkspaceShell";
 import { AdminDashboardContent } from "@/components/AdminDashboardContent";
+import { DriverWorkspaceShell } from "@/components/DriverWorkspaceShell";
+import { DriverDashboardContent } from "@/components/DriverDashboardContent";
 import { useWorkspaceSession } from "@/components/WorkspaceSessionContext";
 import {
-  ConsoleAlert,
   ConsoleGateCard,
   ConsolePageHeader,
   VerificationStatusTag,
@@ -40,25 +38,11 @@ type DashboardState =
   | { status: "authenticated"; profile: AuthMeData }
   | { status: "error"; message: string };
 
-const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
-  company: "Company (Perusahaan)",
-  driver: "Driver (Pengemudi)",
-  super_admin: "Super Admin",
-};
-
-const ACCOUNT_TYPE_BADGE_CLASS: Record<AccountType, string> = {
-  company: "border-[#18324B]/35 bg-[#18324B]/10 text-[#18324B]",
-  driver: "border-[#C8754D]/55 bg-[#C8754D]/14 text-[#8C3F19]",
-  super_admin: "border-[#18324B] bg-[#18324B] text-[#F4F1E8]",
-};
-
 export function DashboardContent() {
   const router = useRouter();
   const workspace = useWorkspaceSession();
 
   const [state, setState] = useState<DashboardState>({ status: "loading" });
-  const [isLoggingOut, setIsLoggingOut] = useState(false);
-  const [logoutError, setLogoutError] = useState<string | null>(null);
 
   const applySessionResult = useCallback(
     (result: Awaited<ReturnType<typeof fetchCurrentUser>>) => {
@@ -109,24 +93,6 @@ export function DashboardContent() {
     }
   }
 
-  async function handleLogout() {
-    setIsLoggingOut(true);
-    setLogoutError(null);
-
-    try {
-      const result = await logoutUser();
-      if (!result.ok) {
-        setLogoutError(result.message);
-        return;
-      }
-
-      router.replace("/login");
-      router.refresh();
-    } finally {
-      setIsLoggingOut(false);
-    }
-  }
-
   if (state.status === "loading") {
     return (
       <div className="flex flex-1 flex-col items-center justify-center py-14">
@@ -167,7 +133,6 @@ export function DashboardContent() {
   const {
     user,
     company_membership,
-    driver_profile,
     profile_completed,
     profile_status,
     profile_message,
@@ -432,166 +397,14 @@ export function DashboardContent() {
     );
   }
 
-  // Non-company driver role remains outside CompanyWorkspaceShell
-  return (
-    <div className="flex min-h-screen flex-1 flex-col bg-[#F4F1E8] font-sans text-[#18324B]">
-      <header className="border-b border-[#18324B]/15 bg-[#FBF9F4]">
-        <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-4 px-6 py-4">
-          <div className="flex items-center gap-3">
-            <Link
-              href="/"
-              className="inline-flex items-center gap-2.5 text-base font-bold tracking-tight text-[#18324B]"
-            >
-              <span className="inline-flex h-7 w-7 items-center justify-center rounded-[4px] bg-[#18324B] font-mono text-xs font-bold text-[#F4F1E8]">
-                NL
-              </span>
-              <span>Nexus Load</span>
-            </Link>
-            <span className="text-xs text-[#18324B]/40">/</span>
-            <span className="text-sm font-medium text-[#18324B]/75">
-              Workspace
-            </span>
-          </div>
+  if (user.account_type === "driver") {
+    return (
+      <DriverWorkspaceShell>
+        <DriverDashboardContent profile={state.profile} />
+      </DriverWorkspaceShell>
+    );
+  }
 
-          <div className="flex items-center gap-3">
-            <span
-              className={`rounded-[4px] border px-2.5 py-0.5 text-xs font-semibold ${ACCOUNT_TYPE_BADGE_CLASS[user.account_type]}`}
-            >
-              {ACCOUNT_TYPE_LABELS[user.account_type]}
-            </span>
-
-            <button
-              type="button"
-              onClick={handleLogout}
-              disabled={isLoggingOut}
-              className={consoleSecondaryBtnClass}
-            >
-              {isLoggingOut ? "Keluar..." : "Logout"}
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto w-full max-w-5xl flex-1 space-y-6 px-6 py-10">
-        {logoutError && (
-          <ConsoleAlert tone="error">{logoutError}</ConsoleAlert>
-        )}
-
-        <section className={`${consolePanelClass} p-6`}>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#9A4B28]">
-            Sesi Terautentikasi
-          </p>
-          <h1 className="mt-1 text-2xl font-bold text-[#18324B]">
-            Selamat datang, {user.username}
-          </h1>
-
-          <dl className="mt-5 grid grid-cols-1 gap-4 rounded-[6px] border border-[#18324B]/14 bg-[#F4F1E8] p-4 sm:grid-cols-3">
-            <div>
-              <dt className="text-xs font-medium text-[#18324B]/65">
-                Username
-              </dt>
-              <dd className="mt-1 font-mono text-sm font-semibold text-[#18324B]">
-                {user.username}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs font-medium text-[#18324B]/65">Email</dt>
-              <dd className="mt-1 font-mono text-sm font-semibold text-[#18324B]">
-                {user.email}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs font-medium text-[#18324B]/65">
-                Account Type
-              </dt>
-              <dd className="mt-1 font-mono text-sm font-semibold text-[#18324B]">
-                {user.account_type}
-              </dd>
-            </div>
-          </dl>
-        </section>
-
-        {user.account_type === "driver" && (
-          <div className="space-y-6">
-            <section className={`${consolePanelClass} p-6`}>
-              <h2 className="text-lg font-semibold text-[#18324B]">
-                Informasi Pengemudi (Driver Profile)
-              </h2>
-
-              {driver_profile ? (
-                <dl className="mt-4 grid grid-cols-1 gap-4 rounded-[6px] border border-[#18324B]/14 bg-[#F4F1E8] p-4 sm:grid-cols-2 lg:grid-cols-3">
-                  <div>
-                    <dt className="text-xs text-[#18324B]/65">Nama Lengkap</dt>
-                    <dd className="mt-1 text-sm font-semibold text-[#18324B]">
-                      {driver_profile.full_name}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-[#18324B]/65">Perusahaan</dt>
-                    <dd className="mt-1 text-sm font-semibold text-[#18324B]">
-                      {driver_profile.company_name}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-[#18324B]/65">
-                      Nomor Telepon
-                    </dt>
-                    <dd className="mt-1 font-mono text-sm font-medium text-[#18324B]">
-                      {driver_profile.phone_number}
-                    </dd>
-                  </div>
-                  {driver_profile.license_number && (
-                    <div>
-                      <dt className="text-xs text-[#18324B]/65">Nomor SIM</dt>
-                      <dd className="mt-1 font-mono text-sm font-semibold text-[#18324B]">
-                        {driver_profile.license_number}
-                      </dd>
-                    </div>
-                  )}
-                  <div>
-                    <dt className="text-xs text-[#18324B]/65">Jenis SIM</dt>
-                    <dd className="mt-1 text-sm font-medium text-[#18324B]">
-                      {formatLicenseTypeLabel(driver_profile.license_type)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-[#18324B]/65">
-                      Masa Berlaku SIM
-                    </dt>
-                    <dd className="mt-1 font-mono text-sm font-semibold text-[#18324B]">
-                      {driver_profile.license_expires_at}
-                    </dd>
-                  </div>
-                </dl>
-              ) : (
-                <p className="mt-3 text-sm text-[#9A4B28]">
-                  Profil pengemudi belum tersedia.
-                </p>
-              )}
-            </section>
-
-            <section className={`${consolePanelClass} p-6`}>
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <h2 className="text-lg font-semibold text-[#18324B]">
-                    Daftar Perjalanan yang Ditugaskan
-                  </h2>
-                  <p className="mt-1 text-sm text-[#18324B]/74">
-                    Lihat jadwal tugas perjalanan dari perusahaan serta kirim
-                    laporan keberangkatan, checkpoint, insiden, dan kedatangan.
-                  </p>
-                </div>
-                <Link
-                  href="/dashboard/my-trips"
-                  className={consolePrimaryBtnClass}
-                >
-                  Buka Perjalanan Saya
-                </Link>
-              </div>
-            </section>
-          </div>
-        )}
-      </main>
-    </div>
-  );
+  // Fallback safeguard should not normally execute for standard roles
+  return null;
 }
