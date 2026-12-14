@@ -353,7 +353,7 @@ export function AuthShell({ children }: AuthShellProps) {
                   strokeLinejoin="round"
                 />
               </svg>
-              <span>Status Sistem</span>
+              <span>Beranda</span>
             </Link>
 
             <nav

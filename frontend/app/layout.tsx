@@ -13,15 +13,22 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Nexus Load — Integration Verification",
+  title: "Nexus Load — Logistics Network Platform",
   description:
-    "Halaman verifikasi integrasi teknis Frontend Next.js, Backend Express.js, dan AI Engine FastAPI pada Nexus Load.",
+    "Nexus Load menghubungkan kebutuhan pengiriman dengan kapasitas armada yang tersedia, membantu perusahaan mengelola perjalanan dan menemukan peluang muatan balik.",
+  openGraph: {
+    title: "Nexus Load — Logistics Network Platform",
+    description:
+      "Platform jaringan logistik B2B yang menghubungkan kebutuhan pengiriman dengan kapasitas armada serta mengevaluasi peluang muatan balik.",
+    type: "website",
+    locale: "id_ID",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
-      lang="en"
+      lang="id"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">{children}</body>
