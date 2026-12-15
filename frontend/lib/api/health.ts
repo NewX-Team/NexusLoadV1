@@ -33,12 +33,23 @@ export interface ServiceCheckResult<T> {
 }
 
 const DEFAULT_BACKEND_URL = "http://localhost:5000";
-const REQUEST_TIMEOUT_MS = 6000;
+const REQUEST_TIMEOUT_MS = 65000;
 
 export function getBackendBaseUrl(): string {
+  if (process.env.NEXT_PUBLIC_API_PROXY_ACTIVE === "true") {
+    return "";
+  }
+
   const raw = process.env.NEXT_PUBLIC_BACKEND_URL?.trim();
-  const base = raw || DEFAULT_BACKEND_URL;
-  return base.replace(/\/+$/, "");
+  if (raw) {
+    return raw.replace(/\/+$/, "");
+  }
+
+  if (process.env.NODE_ENV === "production") {
+    return "";
+  }
+
+  return DEFAULT_BACKEND_URL;
 }
 
 async function fetchJsonWithTimeout<T extends { success?: boolean; message?: string; error?: { code?: string } }>(

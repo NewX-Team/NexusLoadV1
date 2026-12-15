@@ -1,5 +1,7 @@
 import { getDatabasePool } from "../config/database.js";
 import {
+  StorageConfigError,
+  StorageOperationError,
   deleteStoredFile,
   detectAndValidateImageFormat,
   saveTripReportPhoto,
@@ -391,11 +393,26 @@ export async function createDriverTripReport(
     }
 
     if (photoFile && detectedImage) {
-      savedPhotoKey = await saveTripReportPhoto(
-        tripId,
-        photoFile,
-        detectedImage.extension
-      );
+      try {
+        savedPhotoKey = await saveTripReportPhoto(
+          tripId,
+          photoFile,
+          detectedImage.extension,
+          detectedImage.contentType
+        );
+      } catch (error) {
+        if (error instanceof StorageConfigError) {
+          throw new TripError(error.message, {
+            statusCode: 500,
+            code: error.code,
+          });
+        }
+        throw new TripError("Failed to store trip report photo file", {
+          statusCode:
+            error instanceof StorageOperationError ? error.statusCode : 500,
+          code: "STORAGE_WRITE_FAILED",
+        });
+      }
     }
 
     const reportInsertRes = await client.query(

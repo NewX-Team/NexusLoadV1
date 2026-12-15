@@ -1,3 +1,4 @@
+import { pipeStoredFileToResponse } from "../config/storage.js";
 import { CompanyError } from "../services/companyService.js";
 import {
   getAuthorizedCompanyDocumentFile,
@@ -73,14 +74,17 @@ export async function downloadDocument(req, res) {
     );
 
     const disposition = req.query.download === "1" ? "attachment" : "inline";
-    res.setHeader("Content-Type", fileInfo.contentType);
-    res.setHeader(
-      "Content-Disposition",
-      `${disposition}; filename="${fileInfo.downloadFilename}"`
+    return pipeStoredFileToResponse(
+      res,
+      {
+        stream: fileInfo.stream,
+        contentType: fileInfo.contentType,
+        disposition,
+        downloadFilename: fileInfo.downloadFilename,
+      },
+      (streamError) =>
+        handleDocumentError(res, streamError, "Failed to retrieve document file")
     );
-    res.setHeader("X-Content-Type-Options", "nosniff");
-
-    return res.sendFile(fileInfo.filePath);
   } catch (error) {
     return handleDocumentError(res, error, "Failed to retrieve document file");
   }

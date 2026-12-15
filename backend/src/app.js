@@ -15,10 +15,32 @@ import adminRoutes from "./routes/adminRoutes.js";
 import { getFrontendOrigin } from "./config/auth.js";
 
 /**
+ * Menentukan konfigurasi Express trust proxy untuk deployment di belakang reverse proxy (Render = 1 hop).
+ */
+export function resolveTrustProxySetting() {
+  const raw = process.env.TRUST_PROXY?.trim().toLowerCase();
+  if (raw === "false" || raw === "0") {
+    return false;
+  }
+  if (raw === "true") {
+    return 1;
+  }
+  if (raw) {
+    const hops = Number(raw);
+    if (Number.isInteger(hops) && hops >= 0) {
+      return hops === 0 ? false : hops;
+    }
+  }
+  return process.env.NODE_ENV === "production" ? 1 : false;
+}
+
+/**
  * Membuat dan mengonfigurasi instance aplikasi Express.
  */
 export function createApp() {
   const app = express();
+
+  app.set("trust proxy", resolveTrustProxySetting());
 
   // Middleware
   app.use(

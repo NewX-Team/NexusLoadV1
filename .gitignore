@@ -1,12 +1,22 @@
-# Environment files
+# Environment secrets
 .env
 .env.*
+*.env
 !.env.example
+
+# Private keys
+*.pem
+*.key
 
 # Dependencies & virtual environments
 node_modules/
 .venv/
+
+# Build and runtime artifacts
+.next/
 __pycache__/
+.pytest_cache/
+*.py[cod]
 
 # OS & logs
 .DS_Store

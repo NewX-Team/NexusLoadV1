@@ -1,3 +1,4 @@
+import { pipeStoredFileToResponse } from "../config/storage.js";
 import { CompanyError } from "../services/companyService.js";
 import {
   TripError,
@@ -154,14 +155,17 @@ export async function downloadTripReportPhoto(req, res) {
     );
 
     const disposition = req.query.download === "1" ? "attachment" : "inline";
-    res.setHeader("Content-Type", fileInfo.contentType);
-    res.setHeader(
-      "Content-Disposition",
-      `${disposition}; filename="${fileInfo.downloadFilename}"`
+    return pipeStoredFileToResponse(
+      res,
+      {
+        stream: fileInfo.stream,
+        contentType: fileInfo.contentType,
+        disposition,
+        downloadFilename: fileInfo.downloadFilename,
+      },
+      (streamError) =>
+        handleTripError(res, streamError, "Failed to load trip report photo")
     );
-    res.setHeader("X-Content-Type-Options", "nosniff");
-
-    return res.sendFile(fileInfo.filePath);
   } catch (error) {
     return handleTripError(res, error, "Failed to load trip report photo");
   }

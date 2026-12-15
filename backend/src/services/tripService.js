@@ -1,9 +1,9 @@
-import fs from "node:fs/promises";
 import path from "node:path";
 import { getDatabasePool } from "../config/database.js";
 import {
-  getContentTypeFromStorageKey,
-  resolveSafeUploadPath,
+  StorageConfigError,
+  StorageOperationError,
+  readStoredFile,
 } from "../config/storage.js";
 import { getCompanyProfileByUserId } from "./companyService.js";
 import { insertCompanyNotifications } from "./bookingService.js";
@@ -1061,27 +1061,33 @@ export async function getAuthorizedTripReportPhoto(user, tripId, reportId) {
     });
   }
 
-  const filePath = resolveSafeUploadPath(row.photo_url);
-  if (!filePath) {
-    throw new TripError("Stored photo path is invalid", {
-      statusCode: 404,
-      code: "REPORT_PHOTO_MISSING",
+  let storedFile;
+  try {
+    storedFile = await readStoredFile(row.photo_url);
+  } catch (error) {
+    if (error instanceof StorageConfigError) {
+      throw new TripError(error.message, {
+        statusCode: 500,
+        code: error.code,
+      });
+    }
+    throw new TripError("Failed to read trip report photo from storage", {
+      statusCode: error instanceof StorageOperationError ? error.statusCode : 502,
+      code: error?.code || "STORAGE_READ_FAILED",
     });
   }
 
-  try {
-    await fs.access(filePath);
-  } catch {
+  if (!storedFile) {
     throw new TripError("Report photo file not found in storage", {
       statusCode: 404,
       code: "REPORT_PHOTO_MISSING",
     });
   }
 
-  const ext = path.extname(filePath).toLowerCase();
+  const ext = path.posix.extname(storedFile.storageKey).toLowerCase();
   return {
-    filePath,
-    contentType: getContentTypeFromStorageKey(row.photo_url),
+    stream: storedFile.stream,
+    contentType: storedFile.contentType,
     downloadFilename: `trip-report-${row.report_type}-${row.id.slice(0, 8)}${ext}`,
   };
 }

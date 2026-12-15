@@ -194,7 +194,7 @@ export interface BackhaulStatusUpdateData {
 
 export type BackhaulApiErrorResult = Extract<AuthApiResult<never>, { ok: false }>;
 
-const BACKHAUL_SCAN_TIMEOUT_MS = 30000;
+const BACKHAUL_SCAN_TIMEOUT_MS = 125000;
 
 export function scanBackhaulOpportunities(
   options: { tripId?: string; signal?: AbortSignal } = {}

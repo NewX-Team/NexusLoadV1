@@ -1,11 +1,11 @@
-import fs from "node:fs/promises";
 import path from "node:path";
 import { getDatabasePool } from "../config/database.js";
 import {
+  StorageConfigError,
+  StorageOperationError,
   deleteStoredFile,
   detectAndValidateFileFormat,
-  getContentTypeFromStorageKey,
-  resolveSafeUploadPath,
+  readStoredFile,
   saveCompanyDocumentFile,
 } from "../config/storage.js";
 import { CompanyError, getCompanyProfileByUserId } from "./companyService.js";
@@ -122,11 +122,18 @@ export async function uploadCompanyDocument(userId, { documentType, file }) {
     storageKey = await saveCompanyDocumentFile(
       companyId,
       file,
-      detectedFormat.extension
+      detectedFormat.extension,
+      detectedFormat.contentType
     );
-  } catch {
+  } catch (error) {
+    if (error instanceof StorageConfigError) {
+      throw new CompanyError(error.message, {
+        statusCode: 500,
+        code: error.code,
+      });
+    }
     throw new CompanyError("Failed to store uploaded document file", {
-      statusCode: 500,
+      statusCode: error instanceof StorageOperationError ? error.statusCode : 500,
       code: "STORAGE_WRITE_FAILED",
     });
   }
@@ -248,31 +255,37 @@ export async function getAuthorizedCompanyDocumentFile(user, documentId) {
     });
   }
 
-  const filePath = resolveSafeUploadPath(doc.file_url);
-  if (!filePath) {
-    throw new CompanyError("Stored document path is invalid", {
-      statusCode: 404,
-      code: "DOCUMENT_FILE_MISSING",
+  let storedFile;
+  try {
+    storedFile = await readStoredFile(doc.file_url);
+  } catch (error) {
+    if (error instanceof StorageConfigError) {
+      throw new CompanyError(error.message, {
+        statusCode: 500,
+        code: error.code,
+      });
+    }
+    throw new CompanyError("Failed to read document file from storage", {
+      statusCode: error instanceof StorageOperationError ? error.statusCode : 502,
+      code: error?.code || "STORAGE_READ_FAILED",
     });
   }
 
-  try {
-    await fs.access(filePath);
-  } catch {
+  if (!storedFile) {
     throw new CompanyError("Document file not found in storage", {
       statusCode: 404,
       code: "DOCUMENT_FILE_MISSING",
     });
   }
 
-  const ext = path.extname(filePath).toLowerCase();
+  const ext = path.posix.extname(storedFile.storageKey).toLowerCase();
   const safeBaseName = doc.document_type
     .toLowerCase()
     .replace(/[^a-z0-9_-]+/g, "_");
 
   return {
-    filePath,
-    contentType: getContentTypeFromStorageKey(doc.file_url),
+    stream: storedFile.stream,
+    contentType: storedFile.contentType,
     downloadFilename: `${safeBaseName || "document"}${ext}`,
   };
 }

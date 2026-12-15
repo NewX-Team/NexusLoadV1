@@ -91,6 +91,8 @@ export function IntegrationStatusPanel() {
   }, []);
 
   const backendBaseUrl = getBackendBaseUrl();
+  const backendDisplayTarget =
+    backendBaseUrl || "Same-Origin API Proxy (/api/*)";
   const aiDetails = aiResult.data?.aiEngine;
 
   return (
@@ -100,7 +102,7 @@ export function IntegrationStatusPanel() {
           <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-zinc-500 dark:text-zinc-400">
             <span>Target Backend API:</span>
             <code className="rounded-md bg-zinc-100 px-2 py-0.5 font-mono text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
-              {backendBaseUrl}
+              {backendDisplayTarget}
             </code>
           </div>
           <p className="text-xs text-zinc-500 dark:text-zinc-400">

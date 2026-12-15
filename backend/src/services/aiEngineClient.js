@@ -1,5 +1,5 @@
 const DEFAULT_AI_ENGINE_URL = "http://127.0.0.1:8000";
-const DEFAULT_TIMEOUT_MS = 5000;
+const DEFAULT_TIMEOUT_MS = 120000;
 export const DEFAULT_AI_ENGINE_MODEL_VERSION = "v1";
 export const ALLOWED_AI_ENGINE_MODEL_VERSIONS = ["v1", "v2", "v3", "v3b"];
 export const MAX_OPPORTUNITY_SCORE_BATCH_SIZE = 100;
@@ -44,7 +44,8 @@ export function getAiEngineBaseUrl() {
 }
 
 /**
- * Mengambil batas waktu request (ms) dari environment variable atau menggunakan default 5000 ms.
+ * Mengambil batas waktu request (ms) dari environment variable atau menggunakan default 120000 ms
+ * agar cold start AI Engine pada instance gratis tetap tertangani.
  */
 function getTimeoutMs() {
   const parsed = Number(process.env.AI_ENGINE_TIMEOUT_MS);

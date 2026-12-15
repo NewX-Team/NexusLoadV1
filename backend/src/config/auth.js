@@ -39,7 +39,16 @@ export function getAuthCookieName() {
  * Mengambil origin frontend yang diizinkan oleh CORS.
  */
 export function getFrontendOrigin() {
-  return process.env.FRONTEND_URL?.trim() || DEFAULT_FRONTEND_URL;
+  const raw = process.env.FRONTEND_URL?.trim();
+  const normalized = (raw || DEFAULT_FRONTEND_URL).replace(/\/+$/, "");
+
+  if (normalized === "*") {
+    throw new Error(
+      "CORS configuration error: FRONTEND_URL cannot be '*' when credentials are enabled"
+    );
+  }
+
+  return normalized;
 }
 
 /**
