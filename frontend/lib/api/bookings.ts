@@ -1,6 +1,6 @@
 import { authFetch, type AuthApiResult } from "@/lib/api/auth";
 import type { ShipmentRecord, ShipmentStatus } from "@/lib/api/shipments";
-import type { TripStatus } from "@/lib/api/trips";
+import type { TripReportType, TripStatus } from "@/lib/api/trips";
 import type { VehicleInspectionStatus } from "@/lib/api/vehicles";
 
 export type BookingStatus =
@@ -61,6 +61,33 @@ export interface AvailableTripsResponse {
   available_trips: AvailableTripRecord[];
 }
 
+export type DriverContactStatus =
+  | "pending_approval"
+  | "unassigned"
+  | "incomplete"
+  | "partial"
+  | "available"
+  | "unavailable";
+
+export interface DriverContactInfo {
+  full_name: string;
+  email: string | null;
+  phone_number: string | null;
+  profile_photo_url: string | null;
+}
+
+export interface BookingTripReportRecord {
+  id: string;
+  trip_id: string;
+  driver_name: string | null;
+  report_type: TripReportType;
+  reported_location: string;
+  description: string | null;
+  has_photo: boolean;
+  photo_download_url: string | null;
+  reported_at: string;
+}
+
 export interface BookingRecord {
   id: string;
   shipment_request_id: string;
@@ -111,7 +138,11 @@ export interface BookingRecord {
     status: TripStatus;
     vehicle_type?: string;
     plate_number?: string;
+    provider_company_name?: string;
   };
+  driver_contact_status?: DriverContactStatus;
+  driver_contact?: DriverContactInfo | null;
+  trip_reports?: BookingTripReportRecord[];
 }
 
 export interface BookingSummary {

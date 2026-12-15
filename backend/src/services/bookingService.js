@@ -63,33 +63,8 @@ async function resolveCompanyForUser(userId) {
   return profile.company;
 }
 
-/**
- * Mengirim notifikasi ke seluruh anggota perusahaan terkait di dalam transaksi.
- */
-export async function insertCompanyNotifications(
-  client,
-  companyId,
-  { notificationType, title, message, metadata }
-) {
-  await client.query(
-    `INSERT INTO notifications (user_id, notification_type, title, message, metadata)
-     SELECT
-       cm.user_id,
-       $1,
-       $2,
-       $3,
-       $4::jsonb
-     FROM company_members cm
-     WHERE cm.company_id = $5`,
-    [
-      notificationType,
-      title,
-      message,
-      metadata ? JSON.stringify(metadata) : null,
-      companyId,
-    ]
-  );
-}
+import { insertCompanyNotifications } from "./notificationService.js";
+export { insertCompanyNotifications };
 
 function serializeAvailableTrip(row) {
   const offeredWeight = Number(row.offered_weight_kg);
@@ -131,7 +106,81 @@ function serializeAvailableTrip(row) {
   };
 }
 
-function serializeBooking(row, currentCompanyId) {
+function canShareDriverContact(row, currentCompanyId) {
+  if (!row || !ACTIVE_BOOKING_STATUSES.includes(row.status)) {
+    return false;
+  }
+  return (
+    currentCompanyId === row.requester_company_id ||
+    currentCompanyId === row.provider_company_id
+  );
+}
+
+function getDriverContactStatus(row, currentCompanyId) {
+  if (!canShareDriverContact(row, currentCompanyId)) {
+    return row?.status === "pending" ? "pending_approval" : "unavailable";
+  }
+  if (!row.trip_driver_user_id) {
+    return "unassigned";
+  }
+  const hasName =
+    typeof row.driver_full_name === "string" &&
+    row.driver_full_name.trim().length > 0;
+  const hasEmail =
+    typeof row.driver_email === "string" &&
+    row.driver_email.trim().length > 0;
+  const hasPhone =
+    typeof row.driver_phone_number === "string" &&
+    row.driver_phone_number.trim().length > 0;
+
+  if (!hasName || (!hasEmail && !hasPhone)) {
+    return "incomplete";
+  }
+  if (!hasEmail || !hasPhone) {
+    return "partial";
+  }
+  return "available";
+}
+
+function buildDriverContactDto(row, currentCompanyId) {
+  if (!canShareDriverContact(row, currentCompanyId)) {
+    return null;
+  }
+  if (!row.trip_driver_user_id || !row.driver_full_name) {
+    return null;
+  }
+  return {
+    full_name: row.driver_full_name,
+    email:
+      typeof row.driver_email === "string" && row.driver_email.trim().length > 0
+        ? row.driver_email
+        : null,
+    phone_number:
+      typeof row.driver_phone_number === "string" &&
+      row.driver_phone_number.trim().length > 0
+        ? row.driver_phone_number
+        : null,
+    profile_photo_url: null,
+  };
+}
+
+function serializeBookingTripReport(row) {
+  return {
+    id: row.id,
+    trip_id: row.trip_id,
+    driver_name: row.driver_full_name || null,
+    report_type: row.report_type,
+    reported_location: row.reported_location,
+    description: row.description,
+    has_photo: Boolean(row.photo_url),
+    photo_download_url: row.photo_url
+      ? `/api/trips/${row.trip_id}/reports/${row.id}/photo`
+      : null,
+    reported_at: row.reported_at,
+  };
+}
+
+function serializeBooking(row, currentCompanyId, tripReports = undefined) {
   return {
     id: row.id,
     shipment_request_id: row.shipment_request_id,
@@ -193,8 +242,12 @@ function serializeBooking(row, currentCompanyId) {
           status: row.trip_status,
           vehicle_type: row.trip_vehicle_type ?? undefined,
           plate_number: row.trip_plate_number ?? undefined,
+          provider_company_name: row.provider_company_name ?? undefined,
         }
       : undefined,
+    driver_contact_status: getDriverContactStatus(row, currentCompanyId),
+    driver_contact: buildDriverContactDto(row, currentCompanyId),
+    ...(tripReports !== undefined ? { trip_reports: tripReports } : {}),
   };
 }
 
@@ -230,6 +283,36 @@ function assertTripMatchesShipmentCriteria(tripRow, shipmentRow, allocated) {
         code: "TRIP_NOT_SCHEDULED",
       }
     );
+  }
+
+  if (!tripRow.driver_user_id) {
+    throw new BookingError(
+      "Trip must have an assigned driver before it can be booked",
+      {
+        statusCode: 409,
+        code: "DRIVER_REQUIRED_FOR_BOOKING",
+      }
+    );
+  }
+
+  if (
+    tripRow.driver_company_id &&
+    tripRow.driver_company_id !== tripRow.company_id
+  ) {
+    throw new BookingError(
+      "Assigned driver does not belong to the provider company",
+      {
+        statusCode: 409,
+        code: "DRIVER_COMPANY_MISMATCH",
+      }
+    );
+  }
+
+  if (tripRow.driver_is_active === false) {
+    throw new BookingError("Assigned driver account is inactive", {
+      statusCode: 409,
+      code: "DRIVER_INACTIVE",
+    });
   }
 
   const nowMs = Date.now();
@@ -314,6 +397,21 @@ function assertTripMatchesShipmentCriteria(tripRow, shipmentRow, allocated) {
 }
 
 /**
+ * Mengecek apakah sebuah trip memenuhi seluruh syarat booking untuk shipment terkait.
+ */
+export function isTripCompatibleForShipment(tripRow, shipmentRow, allocated = {}) {
+  try {
+    assertTripMatchesShipmentCriteria(tripRow, shipmentRow, allocated);
+    return true;
+  } catch (error) {
+    if (error instanceof BookingError) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+/**
  * GET /api/bookings/available-trips?shipmentRequestId=<uuid>
  */
 export async function listAvailableTripsForShipment(userId, shipmentRequestId) {
@@ -368,6 +466,8 @@ export async function listAvailableTripsForShipment(userId, shipmentRequestId) {
        v.max_weight_kg AS vehicle_max_weight_kg,
        v.max_volume_m3 AS vehicle_max_volume_m3,
        v.inspection_status AS vehicle_inspection_status,
+       dp.company_id AS driver_company_id,
+       du.is_active AS driver_is_active,
        COALESCE(ta.allocated_weight_kg, 0) AS allocated_weight_kg,
        COALESCE(ta.allocated_volume_m3, 0) AS allocated_volume_m3,
        EXISTS (
@@ -380,8 +480,11 @@ export async function listAvailableTripsForShipment(userId, shipmentRequestId) {
      FROM trips t
      INNER JOIN companies c ON c.id = t.company_id
      INNER JOIN vehicles v ON v.id = t.vehicle_id
+     INNER JOIN driver_profiles dp ON dp.user_id = t.driver_user_id AND dp.company_id = t.company_id
+     INNER JOIN users du ON du.id = dp.user_id AND du.is_active = TRUE
      LEFT JOIN trip_allocations ta ON ta.trip_id = t.id
      WHERE t.status = 'scheduled'
+       AND t.driver_user_id IS NOT NULL
        AND t.company_id <> $2
        AND c.verification_status = 'verified'
        AND t.planned_departure_at > NOW()
@@ -472,10 +575,14 @@ export async function createBookingRequest(userId, payload = {}) {
          t.*,
          c.verification_status AS provider_verification_status,
          c.name AS provider_company_name,
-         v.vehicle_type
+         v.vehicle_type,
+         dp.company_id AS driver_company_id,
+         du.is_active AS driver_is_active
        FROM trips t
        INNER JOIN companies c ON c.id = t.company_id
        INNER JOIN vehicles v ON v.id = t.vehicle_id
+       LEFT JOIN driver_profiles dp ON dp.user_id = t.driver_user_id
+       LEFT JOIN users du ON du.id = dp.user_id
        WHERE t.id = $1
        FOR UPDATE OF t`,
       [tripId]
@@ -677,14 +784,20 @@ export async function listCompanyBookings(userId, filters = {}) {
          t.offered_weight_kg AS trip_offered_weight_kg,
          t.offered_volume_m3 AS trip_offered_volume_m3,
          t.status AS trip_status,
+         t.driver_user_id AS trip_driver_user_id,
          v.vehicle_type AS trip_vehicle_type,
-         v.plate_number AS trip_plate_number
+         v.plate_number AS trip_plate_number,
+         dp.full_name AS driver_full_name,
+         dp.phone_number AS driver_phone_number,
+         du.email AS driver_email
        FROM bookings b
        INNER JOIN companies pc ON pc.id = b.provider_company_id
        INNER JOIN companies rc ON rc.id = b.requester_company_id
        INNER JOIN shipment_requests sr ON sr.id = b.shipment_request_id
        INNER JOIN trips t ON t.id = b.trip_id
        INNER JOIN vehicles v ON v.id = t.vehicle_id
+       LEFT JOIN driver_profiles dp ON dp.user_id = t.driver_user_id
+       LEFT JOIN users du ON du.id = dp.user_id
        WHERE ${whereClause}
        ORDER BY
          CASE WHEN b.status = 'pending' THEN 0 ELSE 1 END,
@@ -750,14 +863,20 @@ export async function getCompanyBookingById(userId, bookingId) {
        t.offered_weight_kg AS trip_offered_weight_kg,
        t.offered_volume_m3 AS trip_offered_volume_m3,
        t.status AS trip_status,
+       t.driver_user_id AS trip_driver_user_id,
        v.vehicle_type AS trip_vehicle_type,
-       v.plate_number AS trip_plate_number
+       v.plate_number AS trip_plate_number,
+       dp.full_name AS driver_full_name,
+       dp.phone_number AS driver_phone_number,
+       du.email AS driver_email
      FROM bookings b
      INNER JOIN companies pc ON pc.id = b.provider_company_id
      INNER JOIN companies rc ON rc.id = b.requester_company_id
      INNER JOIN shipment_requests sr ON sr.id = b.shipment_request_id
      INNER JOIN trips t ON t.id = b.trip_id
      INNER JOIN vehicles v ON v.id = t.vehicle_id
+     LEFT JOIN driver_profiles dp ON dp.user_id = t.driver_user_id
+     LEFT JOIN users du ON du.id = dp.user_id
      WHERE b.id = $1
        AND (b.provider_company_id = $2 OR b.requester_company_id = $2)
      LIMIT 1`,
@@ -771,8 +890,30 @@ export async function getCompanyBookingById(userId, bookingId) {
     });
   }
 
+  const row = res.rows[0];
+  let tripReports = [];
+  if (canShareDriverContact(row, company.id)) {
+    const reportsRes = await pool.query(
+      `SELECT
+         tr.id,
+         tr.trip_id,
+         tr.report_type,
+         tr.reported_location,
+         tr.description,
+         tr.photo_url,
+         tr.reported_at,
+         dp.full_name AS driver_full_name
+       FROM trip_reports tr
+       LEFT JOIN driver_profiles dp ON dp.user_id = tr.driver_user_id
+       WHERE tr.trip_id = $1
+       ORDER BY tr.reported_at ASC`,
+      [row.trip_id]
+    );
+    tripReports = reportsRes.rows.map(serializeBookingTripReport);
+  }
+
   return {
-    booking: serializeBooking(res.rows[0], company.id),
+    booking: serializeBooking(row, company.id, tripReports),
   };
 }
 
@@ -814,10 +955,14 @@ export async function acceptCompanyBooking(userId, bookingId) {
          t.*,
          c.verification_status AS provider_verification_status,
          c.name AS provider_company_name,
-         v.vehicle_type
+         v.vehicle_type,
+         dp.company_id AS driver_company_id,
+         du.is_active AS driver_is_active
        FROM trips t
        INNER JOIN companies c ON c.id = t.company_id
        INNER JOIN vehicles v ON v.id = t.vehicle_id
+       LEFT JOIN driver_profiles dp ON dp.user_id = t.driver_user_id
+       LEFT JOIN users du ON du.id = dp.user_id
        WHERE t.id = $1
        FOR UPDATE OF t`,
       [tripId]

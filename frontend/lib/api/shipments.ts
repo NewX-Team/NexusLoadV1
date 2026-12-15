@@ -22,6 +22,43 @@ export const ALL_CARGO_CATEGORY_OPTIONS = [
   "Others",
 ] as const;
 
+export interface MatchingReturnTripRecord {
+  id: string;
+  origin_location: string;
+  destination_location: string;
+  planned_departure_at: string;
+  planned_arrival_at: string;
+  status: string;
+  offered_weight_kg: number;
+  offered_volume_m3: number;
+  remaining_weight_kg: number;
+  remaining_volume_m3: number;
+  vehicle: {
+    id: string;
+    plate_number: string;
+    vehicle_type: string;
+  };
+}
+
+export interface InterestedOfferRecord {
+  recommendation_id: string;
+  provider_company: {
+    id: string;
+    name: string;
+    verification_status: string;
+  };
+  first_trip: {
+    id: string;
+    origin_location: string;
+    destination_location: string;
+    status: string;
+    planned_departure_at: string;
+    planned_arrival_at: string;
+  };
+  offer_status: string;
+  matching_return_trips: MatchingReturnTripRecord[];
+}
+
 export interface ShipmentRecord {
   id: string;
   requester_company_id: string;
@@ -36,6 +73,9 @@ export interface ShipmentRecord {
   status: ShipmentStatus;
   notes: string | null;
   has_active_booking?: boolean;
+  approved_booking_id?: string | null;
+  interested_providers_count?: number;
+  interested_offers?: InterestedOfferRecord[];
   created_at: string;
   updated_at: string;
 }

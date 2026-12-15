@@ -167,10 +167,32 @@ export function TripDetailModal({
               <dt className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#18324B]/60">
                 Pengemudi Ditugaskan
               </dt>
-              <dd className="mt-1 text-sm font-semibold text-[#18324B]">
-                {trip.driver
-                  ? `${trip.driver.full_name} (${trip.driver.license_number})`
-                  : "Belum ditugaskan"}
+              <dd className="mt-1 space-y-1 text-sm font-semibold text-[#18324B]">
+                <div>
+                  {trip.driver
+                    ? `${trip.driver.full_name} (${trip.driver.license_number})`
+                    : "Belum ditugaskan"}
+                </div>
+                {trip.driver && (
+                  <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs font-normal text-[#18324B]/78">
+                    {trip.driver.phone_number && (
+                      <a
+                        href={`tel:${trip.driver.phone_number}`}
+                        className="font-mono underline decoration-[#18324B]/30 hover:text-[#9A4B28]"
+                      >
+                        {trip.driver.phone_number}
+                      </a>
+                    )}
+                    {trip.driver.email && (
+                      <a
+                        href={`mailto:${trip.driver.email}`}
+                        className="break-all font-mono underline decoration-[#18324B]/30 hover:text-[#9A4B28]"
+                      >
+                        {trip.driver.email}
+                      </a>
+                    )}
+                  </div>
+                )}
               </dd>
             </div>
 

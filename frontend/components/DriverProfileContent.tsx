@@ -141,9 +141,14 @@ function DriverProfileInner() {
             className="mt-0.5 h-4 w-4 shrink-0 text-[#18324B]"
             strokeWidth={1.8}
           />
-          <p>
-            Akun pengemudi dibuat dan dikelola langsung oleh perusahaan Anda. Pengubahan data SIM, penonaktifan akun, maupun penugasan kendaraan hanya dapat dilakukan oleh pengelola perusahaan.
-          </p>
+          <div className="space-y-1.5">
+            <p>
+              Akun pengemudi dibuat dan dikelola langsung oleh perusahaan Anda. Pengubahan data SIM, penonaktifan akun, maupun penugasan kendaraan hanya dapat dilakukan oleh pengelola perusahaan.
+            </p>
+            <p>
+              Untuk kebutuhan koordinasi operasional, nama lengkap, email akun, dan nomor telepon Anda hanya dibagikan secara terbatas kepada perusahaan pemesan muatan setelah booking pada perjalanan yang Anda tangani disetujui oleh perusahaan penyedia, dan tetap terlihat pada riwayat booking terkait setelah perjalanan selesai. Nomor SIM, password, dan kredensial login Anda tidak dibagikan kepada pihak pemesan.
+            </p>
+          </div>
         </div>
       </ConsoleAlert>
     </div>

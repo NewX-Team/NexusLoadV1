@@ -30,6 +30,7 @@ import {
   buildAccountMonogram,
   type AccountMenuStatusBadge,
 } from "@/components/AccountMenu";
+import { NotificationBell } from "@/components/NotificationBell";
 import {
   VerificationStatusTag,
   consoleSecondaryBtnClass,
@@ -638,6 +639,8 @@ export function CompanyWorkspaceShell({ children }: { children: ReactNode }) {
               </span>
               <VerificationStatusTag status={company.verification_status} />
             </div>
+
+            <NotificationBell />
 
             <Suspense
               fallback={

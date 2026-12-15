@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { PackageCheck, Plus, Search } from "lucide-react";
 import { fetchCurrentUser } from "@/lib/api/auth";
 import {
+  fetchCompanyShipmentDetail,
   fetchCompanyShipments,
   formatShipmentDateTime,
   type ShipmentRecord,
@@ -16,6 +17,7 @@ import { ShipmentFormModal } from "@/components/ShipmentFormModal";
 import { ShipmentDetailModal } from "@/components/ShipmentDetailModal";
 import { AppSelect, type AppSelectOption } from "@/components/AppSelect";
 import {
+  ConsoleAlert,
   ConsoleGateCard,
   ConsoleMetricStrip,
   ConsolePageHeader,
@@ -44,6 +46,10 @@ type ShipmentsGateState =
 
 export function ShipmentsContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const deepLinkShipmentId = searchParams.get("shipmentId") ?? "";
+  const handledDeepLinkIdRef = useRef<string | null>(null);
+
   const [gateState, setGateState] = useState<ShipmentsGateState>({
     status: "loading",
   });
@@ -52,6 +58,7 @@ export function ShipmentsContent() {
   const [statusFilter, setStatusFilter] = useState("");
   const [page, setPage] = useState(1);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [deepLinkNotice, setDeepLinkNotice] = useState("");
 
   const [formModalState, setFormModalState] = useState<{
     open: boolean;
@@ -146,6 +153,42 @@ export function ShipmentsContent() {
     await loadShipments(nextSearch, nextStatus, nextPage);
     setIsRefreshing(false);
   }
+
+  useEffect(() => {
+    if (!deepLinkShipmentId) {
+      handledDeepLinkIdRef.current = null;
+      return;
+    }
+
+    if (gateState.status !== "ready") return;
+    if (handledDeepLinkIdRef.current === deepLinkShipmentId) return;
+
+    handledDeepLinkIdRef.current = deepLinkShipmentId;
+
+    let active = true;
+    const controller = new AbortController();
+
+    fetchCompanyShipmentDetail(deepLinkShipmentId, controller.signal).then(
+      (res) => {
+        if (!active || controller.signal.aborted) return;
+        if (res.ok) {
+          setDeepLinkNotice("");
+          setDetailShipment(res.data.shipment);
+        } else {
+          setDeepLinkNotice(
+            res.message ||
+              "Permintaan pengiriman yang dirujuk notifikasi tidak ditemukan."
+          );
+        }
+        router.replace("/dashboard/shipments", { scroll: false });
+      }
+    );
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [deepLinkShipmentId, gateState.status, router]);
 
   function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -260,6 +303,19 @@ export function ShipmentsContent() {
           { label: "Completed", value: data.summary.completed, accent: "navy" },
         ]}
       />
+
+      {deepLinkNotice && (
+        <ConsoleAlert tone="error" className="flex items-center justify-between gap-3">
+          <span>{deepLinkNotice}</span>
+          <button
+            type="button"
+            onClick={() => setDeepLinkNotice("")}
+            className="shrink-0 cursor-pointer text-xs font-semibold underline"
+          >
+            Tutup
+          </button>
+        </ConsoleAlert>
+      )}
 
       <section className={`${consolePanelClass} p-5`}>
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -382,6 +438,13 @@ export function ShipmentsContent() {
                               Armada: {shipment.required_vehicle_type}
                             </span>
                           )}
+                          {shipment.status === "open" &&
+                            (shipment.interested_providers_count ?? 0) > 0 && (
+                              <span className="inline-flex rounded-[4px] border border-[#C8754D]/55 bg-[#C8754D]/16 px-2 py-0.5 text-[11px] font-semibold text-[#8C3F19]">
+                                Ada Perusahaan Berminat (
+                                {shipment.interested_providers_count})
+                              </span>
+                            )}
                         </div>
                       </td>
                       <td className="px-3 py-3.5 font-mono text-xs text-[#18324B]/85">

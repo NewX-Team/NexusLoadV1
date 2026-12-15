@@ -75,9 +75,11 @@ interface RawBackendEnvelope<T> {
   success?: boolean;
   message?: string;
   data?: T;
-  error?: {
-    code?: string;
-  };
+  error?:
+    | string
+    | {
+        code?: string;
+      };
 }
 
 const AUTH_REQUEST_TIMEOUT_MS = 8000;
@@ -133,10 +135,14 @@ export async function authFetch<T>(
     }
 
     if (!response.ok || !parsed || parsed.success === false) {
+      const errorCode =
+        typeof parsed?.error === "string"
+          ? parsed.error
+          : parsed?.error?.code;
       return {
         ok: false,
         status: response.status,
-        code: parsed?.error?.code ?? `HTTP_${response.status}`,
+        code: errorCode ?? `HTTP_${response.status}`,
         message:
           parsed?.message ||
           `Permintaan gagal dengan status HTTP ${response.status}.`,
@@ -147,7 +153,7 @@ export async function authFetch<T>(
       ok: true,
       status: response.status,
       message: parsed.message || "Berhasil",
-      data: parsed.data as T,
+      data: (parsed.data !== undefined ? parsed.data : parsed) as T,
     };
   } catch (error: unknown) {
     const isAbort = error instanceof DOMException && error.name === "AbortError";

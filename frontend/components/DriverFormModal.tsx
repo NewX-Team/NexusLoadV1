@@ -343,6 +343,10 @@ export function DriverFormModal({
             />
           </div>
 
+          <ConsoleAlert tone="info" title="Transparansi Pembagian Kontak Operasional">
+            Nama lengkap, email akun, dan nomor telepon pengemudi akan dibagikan secara terbatas kepada perusahaan pemesan muatan setelah booking pada perjalanan yang ditugaskan disetujui (dan tetap dapat dilihat pada riwayat booking terkait). Nomor SIM, password, dan kredensial login tidak dibagikan.
+          </ConsoleAlert>
+
           <div className="flex flex-col-reverse gap-3 border-t border-[#18324B]/14 pt-4 sm:flex-row sm:justify-end">
             <button
               type="button"

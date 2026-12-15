@@ -5,6 +5,7 @@ import bcrypt from "bcryptjs";
 import dotenv from "dotenv";
 import { createApp } from "../src/app.js";
 import { closeDatabasePool, getDatabasePool } from "../src/config/database.js";
+import { deleteStoredFile } from "../src/config/storage.js";
 
 dotenv.config({ quiet: true });
 
@@ -441,6 +442,13 @@ describe("Nexus Load Booking System", () => {
       ]);
     }
     if (createdTripIds.length > 0) {
+      const reportPhotosRes = await pool.query(
+        "SELECT photo_url FROM trip_reports WHERE trip_id = ANY($1::uuid[]) AND photo_url IS NOT NULL",
+        [createdTripIds]
+      );
+      for (const row of reportPhotosRes.rows) {
+        await deleteStoredFile(row.photo_url);
+      }
       await pool.query(
         "DELETE FROM trip_reports WHERE trip_id = ANY($1::uuid[])",
         [createdTripIds]
@@ -877,5 +885,736 @@ describe("Nexus Load Booking System", () => {
       });
       assert.equal(bRes.status, 403);
     }
+  });
+
+  it("19. Driver Contact Sharing & Privacy: RBAC ketat per status booking, AI/listing tertutup, tanpa field sensitif, dan foto laporan terotorisasi", async () => {
+    const VALID_PNG = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+      0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+      0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xde,
+    ]);
+
+    // Siapkan kendaraan & driver baru khusus uji skenario kontak & foto laporan
+    const drvShare = await setupDriver(prov1Cookie, "share1");
+    const vehShareId = await setupVehicle(prov1Cookie, {
+      plate_number: `B 9090 S${runId.slice(0, 2).toUpperCase()}`,
+      vehicle_type: "Wingbox",
+      max_weight_kg: 12000,
+      max_volume_m3: 45,
+      allowed_cargo_types: ["Electronics", "General Cargo"],
+    });
+    const shareTrip = await createAndPublishTrip(prov1Cookie, {
+      vehicle_id: vehShareId,
+      driver_user_id: drvShare.userId,
+      origin_location: "Jakarta",
+      destination_location: "Surabaya",
+      planned_departure_at: "2028-06-10T08:00:00.000Z",
+      planned_arrival_at: "2028-06-11T08:00:00.000Z",
+      offered_weight_kg: 10000,
+      offered_volume_m3: 35,
+    });
+
+    // Trip lain milik provider 2 untuk menguji larangan akses silang trip foto
+    const otherTrip = await createAndPublishTrip(prov2Cookie, {
+      vehicle_id: await setupVehicle(prov2Cookie, {
+        plate_number: `B 9191 S${runId.slice(0, 2).toUpperCase()}`,
+        vehicle_type: "Wingbox",
+        max_weight_kg: 12000,
+        max_volume_m3: 45,
+        allowed_cargo_types: ["General Cargo"],
+      }),
+      driver_user_id: (await setupDriver(prov2Cookie, "share2")).userId,
+      origin_location: "Jakarta",
+      destination_location: "Surabaya",
+      planned_departure_at: "2028-06-10T09:00:00.000Z",
+      planned_arrival_at: "2028-06-11T09:00:00.000Z",
+      offered_weight_kg: 10000,
+      offered_volume_m3: 35,
+    });
+
+    const shipMain = await createShipment(reqCookie, {
+      origin_location: "Jakarta",
+      destination_location: "Surabaya",
+      pickup_scheduled_at: "2028-06-10T06:00:00.000Z",
+      delivery_deadline_at: "2028-06-11T18:00:00.000Z",
+      cargo_type: "Electronics",
+      weight_kg: 3000,
+      volume_m3: 10,
+      required_vehicle_type: "Wingbox",
+    });
+
+    const shipCancel = await createShipment(reqCookie, {
+      origin_location: "Jakarta",
+      destination_location: "Surabaya",
+      pickup_scheduled_at: "2028-06-10T06:00:00.000Z",
+      delivery_deadline_at: "2028-06-11T18:00:00.000Z",
+      cargo_type: "General Cargo",
+      weight_kg: 2000,
+      volume_m3: 8,
+      required_vehicle_type: "Wingbox",
+    });
+
+    const shipReject = await createShipment(reqCookie, {
+      origin_location: "Jakarta",
+      destination_location: "Surabaya",
+      pickup_scheduled_at: "2028-06-10T06:00:00.000Z",
+      delivery_deadline_at: "2028-06-11T18:00:00.000Z",
+      cargo_type: "General Cargo",
+      weight_kg: 2000,
+      volume_m3: 8,
+      required_vehicle_type: "Wingbox",
+    });
+
+    // Shipment terpisah yang hanya memesan otherTrip (bukan shareTrip)
+    const shipOtherTrip = await createShipment(reqCookie, {
+      origin_location: "Jakarta",
+      destination_location: "Surabaya",
+      pickup_scheduled_at: "2028-06-10T06:00:00.000Z",
+      delivery_deadline_at: "2028-06-11T18:00:00.000Z",
+      cargo_type: "General Cargo",
+      weight_kg: 2000,
+      volume_m3: 8,
+      required_vehicle_type: "Wingbox",
+    });
+
+    // Available trips tidak membocorkan kontak driver
+    const availRes = await fetch(
+      `${baseUrl}/api/bookings/available-trips?shipmentRequestId=${shipMain.id}`,
+      { headers: { Cookie: reqCookie } }
+    );
+    const availBody = await availRes.json();
+    assert.equal(availRes.status, 200);
+    for (const availTrip of availBody.data.available_trips) {
+      assert.equal("driver" in availTrip, false);
+      assert.equal("driver_contact" in availTrip, false);
+    }
+
+    // Buat booking: pending, cancelled, rejected, dan confirmed pada otherTrip
+    const createBk = async (shipmentId, tripId) => {
+      const r = await fetch(`${baseUrl}/api/bookings`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: reqCookie },
+        body: JSON.stringify({ shipmentRequestId: shipmentId, tripId }),
+      });
+      const b = await r.json();
+      assert.equal(r.status, 201);
+      createdBookingIds.push(b.data.booking.id);
+      return b.data.booking;
+    };
+
+    const mainBooking = await createBk(shipMain.id, shareTrip.id);
+    const cancelBooking = await createBk(shipCancel.id, shareTrip.id);
+    const rejectBooking = await createBk(shipReject.id, shareTrip.id);
+    const otherTripBooking = await createBk(shipOtherTrip.id, otherTrip.id);
+
+    // 1. Unauthenticated ditolak
+    assert.equal((await fetch(`${baseUrl}/api/bookings`)).status, 401);
+    assert.equal(
+      (await fetch(`${baseUrl}/api/bookings/${mainBooking.id}`)).status,
+      401
+    );
+
+    // 2. Booking pending -> driver_contact === null, trip_reports === [], shipment approved_booking_id === null
+    const pendingDetailRes = await fetch(
+      `${baseUrl}/api/bookings/${mainBooking.id}`,
+      { headers: { Cookie: reqCookie } }
+    );
+    const pendingDetailBody = await pendingDetailRes.json();
+    assert.equal(pendingDetailRes.status, 200);
+    assert.equal(pendingDetailBody.data.booking.driver_contact, null);
+    assert.deepEqual(pendingDetailBody.data.booking.trip_reports, []);
+
+    const shipBeforeRes = await fetch(`${baseUrl}/api/shipments/${shipMain.id}`, {
+      headers: { Cookie: reqCookie },
+    });
+    const shipBeforeBody = await shipBeforeRes.json();
+    assert.equal(shipBeforeRes.status, 200);
+    assert.equal(shipBeforeBody.data.shipment.approved_booking_id, null);
+    assert.equal("driver_contact" in shipBeforeBody.data.shipment, false);
+
+    // 3 & 4. Rejected & Cancelled -> driver_contact === null
+    await fetch(`${baseUrl}/api/bookings/${cancelBooking.id}/cancel`, {
+      method: "PATCH",
+      headers: { Cookie: reqCookie },
+    });
+    await fetch(`${baseUrl}/api/bookings/${rejectBooking.id}/reject`, {
+      method: "PATCH",
+      headers: { Cookie: prov1Cookie },
+    });
+
+    for (const deniedId of [cancelBooking.id, rejectBooking.id]) {
+      const deniedRes = await fetch(`${baseUrl}/api/bookings/${deniedId}`, {
+        headers: { Cookie: reqCookie },
+      });
+      const deniedBody = await deniedRes.json();
+      assert.equal(deniedRes.status, 200);
+      assert.equal(deniedBody.data.booking.driver_contact, null);
+      assert.deepEqual(deniedBody.data.booking.trip_reports, []);
+    }
+
+    // Konfirmasi booking otherTripBooking (bukan shareTrip) untuk uji isolasi foto antar-trip
+    await fetch(`${baseUrl}/api/bookings/${otherTripBooking.id}/accept`, {
+      method: "PATCH",
+      headers: { Cookie: prov2Cookie },
+    });
+
+    // Driver melaporkan departure + incident (berfoto PNG) saat booking mainBooking masih PENDING -> requester tetap dilarang akses foto
+    const depShareRes = await fetch(
+      `${baseUrl}/api/driver/trips/${shareTrip.id}/reports`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: drvShare.cookie },
+        body: JSON.stringify({
+          report_type: "departure",
+          reported_location: "Jakarta Utara",
+        }),
+      }
+    );
+    assert.equal(depShareRes.status, 201);
+
+    // Kembalikan status trip ke scheduled sementara atau gunakan trip lain untuk accept?
+    // Catatan: acceptCompanyBooking mensyaratkan trip.status === 'scheduled'.
+    // Oleh karena itu uji acceptCompanyBooking lebih dulu pada mainBooking, baru departure + incident!
+    // (Trip shareTrip saat ini sudah terlanjur in_transit karena departure di atas -> batalkan/ganti dengan trip shareTrip2 untuk fase confirmed->in_progress->completed!)
+    const shareTrip2 = await createAndPublishTrip(prov1Cookie, {
+      vehicle_id: await setupVehicle(prov1Cookie, {
+        plate_number: `B 9292 S${runId.slice(0, 2).toUpperCase()}`,
+        vehicle_type: "Wingbox",
+        max_weight_kg: 12000,
+        max_volume_m3: 45,
+        allowed_cargo_types: ["Electronics"],
+      }),
+      driver_user_id: (await setupDriver(prov1Cookie, "share3")).userId,
+      origin_location: "Jakarta",
+      destination_location: "Surabaya",
+      planned_departure_at: "2028-06-15T08:00:00.000Z",
+      planned_arrival_at: "2028-06-16T08:00:00.000Z",
+      offered_weight_kg: 10000,
+      offered_volume_m3: 35,
+    });
+    const shipShare2 = await createShipment(reqCookie, {
+      origin_location: "Jakarta",
+      destination_location: "Surabaya",
+      pickup_scheduled_at: "2028-06-15T06:00:00.000Z",
+      delivery_deadline_at: "2028-06-16T18:00:00.000Z",
+      cargo_type: "Electronics",
+      weight_kg: 3000,
+      volume_m3: 10,
+      required_vehicle_type: "Wingbox",
+    });
+    const bookingShare2 = await createBk(shipShare2.id, shareTrip2.id);
+
+    // Cari driver3 & login cookie untuk shareTrip2
+    const pool = getDatabasePool();
+    const drv3Res = await pool.query(
+      `SELECT dp.user_id, u.email, dp.full_name, dp.phone_number
+       FROM trips t
+       INNER JOIN driver_profiles dp ON dp.user_id = t.driver_user_id
+       INNER JOIN users u ON u.id = dp.user_id
+       WHERE t.id = $1`,
+      [shareTrip2.id]
+    );
+    const drv3Info = drv3Res.rows[0];
+    const drv3LoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        identifier: drv3Info.email,
+        password: "DriverStrong123!",
+      }),
+    });
+    const drv3Cookie = extractCookie(drv3LoginRes);
+
+    // Sebelum bookingShare2 disetujui -> pending tidak bisa melihat kontak di list/detail
+    const listPendingRes = await fetch(
+      `${baseUrl}/api/bookings?role=outgoing`,
+      { headers: { Cookie: reqCookie } }
+    );
+    const listPendingBody = await listPendingRes.json();
+    const pendingInList = listPendingBody.data.bookings.find(
+      (b) => b.id === bookingShare2.id
+    );
+    assert.equal(pendingInList.driver_contact, null);
+
+    // 5. Provider accept bookingShare2 -> status 'confirmed' -> driver_contact tersedia + approved_booking_id terisi
+    const accShare2Res = await fetch(
+      `${baseUrl}/api/bookings/${bookingShare2.id}/accept`,
+      { method: "PATCH", headers: { Cookie: prov1Cookie } }
+    );
+    assert.equal(accShare2Res.status, 200);
+
+    const confirmedDetailRes = await fetch(
+      `${baseUrl}/api/bookings/${bookingShare2.id}`,
+      { headers: { Cookie: reqCookie } }
+    );
+    const confirmedDetailBody = await confirmedDetailRes.json();
+    assert.equal(confirmedDetailRes.status, 200);
+    const confirmedBk = confirmedDetailBody.data.booking;
+    assert.equal(confirmedBk.status, "confirmed");
+    assert.deepEqual(Object.keys(confirmedBk.driver_contact).sort(), [
+      "email",
+      "full_name",
+      "phone_number",
+      "profile_photo_url",
+    ]);
+    assert.equal(confirmedBk.driver_contact.full_name, drv3Info.full_name);
+    assert.equal(confirmedBk.driver_contact.email, drv3Info.email);
+    assert.equal(confirmedBk.driver_contact.phone_number, drv3Info.phone_number);
+    assert.equal(confirmedBk.driver_contact.profile_photo_url, null);
+    assert.equal("password_hash" in confirmedBk.driver_contact, false);
+    assert.equal("license_number" in confirmedBk.driver_contact, false);
+    assert.equal("username" in confirmedBk.driver_contact, false);
+    assert.equal(
+      confirmedBk.trip.provider_company_name,
+      `PT Provider Satu ${runId}`
+    );
+
+    const shipAfterRes = await fetch(
+      `${baseUrl}/api/shipments/${shipShare2.id}`,
+      { headers: { Cookie: reqCookie } }
+    );
+    const shipAfterBody = await shipAfterRes.json();
+    assert.equal(shipAfterRes.status, 200);
+    assert.equal(
+      shipAfterBody.data.shipment.approved_booking_id,
+      bookingShare2.id
+    );
+    assert.equal("driver_contact" in shipAfterBody.data.shipment, false);
+
+    // 6 & 16. Driver melaporkan departure + incident dengan foto PNG -> in_progress + foto streaming
+    const dep2Res = await fetch(
+      `${baseUrl}/api/driver/trips/${shareTrip2.id}/reports`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: drv3Cookie },
+        body: JSON.stringify({
+          report_type: "departure",
+          reported_location: "Cikarang",
+        }),
+      }
+    );
+    assert.equal(dep2Res.status, 201);
+
+    const incForm = new FormData();
+    incForm.append("report_type", "incident");
+    incForm.append("reported_location", "Tol Cipali KM 102");
+    incForm.append("description", "Ban pecah sedang diganti");
+    incForm.append(
+      "photo",
+      new Blob([VALID_PNG], { type: "image/png" }),
+      "incident.png"
+    );
+    const incRes = await fetch(
+      `${baseUrl}/api/driver/trips/${shareTrip2.id}/reports`,
+      {
+        method: "POST",
+        headers: { Cookie: drv3Cookie },
+        body: incForm,
+      }
+    );
+    const incBody = await incRes.json();
+    assert.equal(incRes.status, 201);
+    const incidentReportId = incBody.data.report.id;
+
+    // Requester melihat booking in_progress + driver_contact + trip_reports (termasuk incident)
+    const inProgDetailRes = await fetch(
+      `${baseUrl}/api/bookings/${bookingShare2.id}`,
+      { headers: { Cookie: reqCookie } }
+    );
+    const inProgDetailBody = await inProgDetailRes.json();
+    assert.equal(inProgDetailRes.status, 200);
+    assert.equal(inProgDetailBody.data.booking.status, "in_progress");
+    assert.ok(inProgDetailBody.data.booking.driver_contact);
+    assert.equal(inProgDetailBody.data.booking.trip_reports.length, 2);
+    const incidentDto = inProgDetailBody.data.booking.trip_reports.find(
+      (r) => r.report_type === "incident"
+    );
+    assert.ok(incidentDto);
+    assert.equal(incidentDto.has_photo, true);
+    assert.equal(
+      incidentDto.photo_download_url,
+      `/api/trips/${shareTrip2.id}/reports/${incidentReportId}/photo`
+    );
+    assert.equal("driver_user_id" in incidentDto, false);
+    assert.equal("license_number" in incidentDto, false);
+
+    // 14 & 16. Requester mengakses foto insiden melalui authenticated streaming
+    const reqPhotoRes = await fetch(
+      `${baseUrl}/api/trips/${shareTrip2.id}/reports/${incidentReportId}/photo`,
+      { headers: { Cookie: reqCookie } }
+    );
+    assert.equal(reqPhotoRes.status, 200);
+    assert.equal(reqPhotoRes.headers.get("content-type"), "image/png");
+    assert.equal(
+      reqPhotoRes.headers.get("x-content-type-options"),
+      "nosniff"
+    );
+    const reqPhotoBuf = Buffer.from(await reqPhotoRes.arrayBuffer());
+    assert.deepEqual(reqPhotoBuf, VALID_PNG);
+
+    // 1. Unauthenticated ditolak pada foto
+    assert.equal(
+      (
+        await fetch(
+          `${baseUrl}/api/trips/${shareTrip2.id}/reports/${incidentReportId}/photo`
+        )
+      ).status,
+      401
+    );
+
+    // 9. Outsider company ditolak booking detail & foto
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/api/bookings/${bookingShare2.id}`, {
+          headers: { Cookie: outsiderCookie },
+        })
+      ).status,
+      404
+    );
+    assert.equal(
+      (
+        await fetch(
+          `${baseUrl}/api/trips/${shareTrip2.id}/reports/${incidentReportId}/photo`,
+          { headers: { Cookie: outsiderCookie } }
+        )
+      ).status,
+      404
+    );
+
+    // 15. Booking pada trip lain (otherTripBooking -> otherTrip) tidak bisa dipakai untuk mengakses foto shareTrip2
+    // Requester lain (prov2 tidak terlibat pada shareTrip2, sedangkan req memiliki otherTripBooking saja pada otherTrip;
+    // buat company P2 sebagai requester pada otherTrip lalu cek akses foto shareTrip2 -> harus ditolak 404)
+    const outsiderReqShip = await createShipment(outsiderCookie, {
+      origin_location: "Jakarta",
+      destination_location: "Surabaya",
+      pickup_scheduled_at: "2028-06-10T06:00:00.000Z",
+      delivery_deadline_at: "2028-06-11T18:00:00.000Z",
+      cargo_type: "General Cargo",
+      weight_kg: 1000,
+      volume_m3: 4,
+      required_vehicle_type: "Wingbox",
+    });
+    const outBkRes = await fetch(`${baseUrl}/api/bookings`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: outsiderCookie },
+      body: JSON.stringify({
+        shipmentRequestId: outsiderReqShip.id,
+        tripId: otherTrip.id,
+      }),
+    });
+    const outBk = (await outBkRes.json()).data.booking;
+    createdBookingIds.push(outBk.id);
+    await fetch(`${baseUrl}/api/bookings/${outBk.id}/accept`, {
+      method: "PATCH",
+      headers: { Cookie: prov2Cookie },
+    });
+    assert.equal(
+      (
+        await fetch(
+          `${baseUrl}/api/trips/${shareTrip2.id}/reports/${incidentReportId}/photo`,
+          { headers: { Cookie: outsiderCookie } }
+        )
+      ).status,
+      404
+    );
+
+    // 11 & 12. Driver lain (driver1Cookie) dan Super Admin (adminCookie) ditolak
+    assert.equal(
+      (await fetch(`${baseUrl}/api/drivers`, { headers: { Cookie: driver1Cookie } }))
+        .status,
+      403
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/api/driver/trips/${shareTrip2.id}`, {
+          headers: { Cookie: driver1Cookie },
+        })
+      ).status,
+      404
+    );
+    assert.equal(
+      (
+        await fetch(
+          `${baseUrl}/api/trips/${shareTrip2.id}/reports/${incidentReportId}/photo`,
+          { headers: { Cookie: driver1Cookie } }
+        )
+      ).status,
+      403
+    );
+    assert.equal(
+      (
+        await fetch(
+          `${baseUrl}/api/driver/trips/${shareTrip2.id}/reports/${incidentReportId}/photo`,
+          { headers: { Cookie: driver1Cookie } }
+        )
+      ).status,
+      404
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/api/bookings/${bookingShare2.id}`, {
+          headers: { Cookie: adminCookie },
+        })
+      ).status,
+      403
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/api/trips/${shareTrip2.id}`, {
+          headers: { Cookie: adminCookie },
+        })
+      ).status,
+      403
+    );
+    assert.equal(
+      (
+        await fetch(
+          `${baseUrl}/api/trips/${shareTrip2.id}/reports/${incidentReportId}/photo`,
+          { headers: { Cookie: adminCookie } }
+        )
+      ).status,
+      403
+    );
+
+    // 10. Provider (prov1) melihat driver lengkap (termasuk email & phone_number) di GET /api/trips/:id; requester tetap 404 di GET /api/trips/:id
+    const provTripRes = await fetch(`${baseUrl}/api/trips/${shareTrip2.id}`, {
+      headers: { Cookie: prov1Cookie },
+    });
+    const provTripBody = await provTripRes.json();
+    assert.equal(provTripRes.status, 200);
+    assert.equal(provTripBody.data.trip.driver.email, drv3Info.email);
+    assert.equal(
+      provTripBody.data.trip.driver.phone_number,
+      drv3Info.phone_number
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/api/trips/${shareTrip2.id}`, {
+          headers: { Cookie: reqCookie },
+        })
+      ).status,
+      404
+    );
+
+    // 7. Arrival -> completed: kontak driver tetap tampil pada riwayat booking & foto masih dapat diakses
+    const arr2Res = await fetch(
+      `${baseUrl}/api/driver/trips/${shareTrip2.id}/reports`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: drv3Cookie },
+        body: JSON.stringify({
+          report_type: "arrival",
+          reported_location: "Surabaya",
+        }),
+      }
+    );
+    assert.equal(arr2Res.status, 201);
+
+    const completedDetailRes = await fetch(
+      `${baseUrl}/api/bookings/${bookingShare2.id}`,
+      { headers: { Cookie: reqCookie } }
+    );
+    const completedDetailBody = await completedDetailRes.json();
+    assert.equal(completedDetailRes.status, 200);
+    assert.equal(completedDetailBody.data.booking.status, "completed");
+    assert.equal(completedDetailBody.data.booking.trip.status, "completed");
+    assert.equal(
+      completedDetailBody.data.booking.driver_contact.email,
+      drv3Info.email
+    );
+    assert.equal(completedDetailBody.data.booking.trip_reports.length, 3);
+    assert.equal(
+      (
+        await fetch(
+          `${baseUrl}/api/trips/${shareTrip2.id}/reports/${incidentReportId}/photo`,
+          { headers: { Cookie: reqCookie } }
+        )
+      ).status,
+      200
+    );
+  });
+
+  it("20. Driver Assignment Validation & Contact Status: trip tanpa driver ditolak pada listing, POST booking, accept (rollback), driver perusahaan lain ditolak, serta status kontak unassigned/pending/confirmed konsisten", async () => {
+    const pool = getDatabasePool();
+
+    const drvValid = await setupDriver(prov1Cookie, "val20");
+    const drvOtherCompany = await setupDriver(prov2Cookie, "other20");
+    const vehValidId = await setupVehicle(prov1Cookie, {
+      plate_number: `B 9595 V${runId.slice(0, 2).toUpperCase()}`,
+      vehicle_type: "Wingbox",
+      max_weight_kg: 12000,
+      max_volume_m3: 45,
+      allowed_cargo_types: ["General Cargo"],
+    });
+    const vehNoDrvId = await setupVehicle(prov1Cookie, {
+      plate_number: `B 9696 N${runId.slice(0, 2).toUpperCase()}`,
+      vehicle_type: "Wingbox",
+      max_weight_kg: 12000,
+      max_volume_m3: 45,
+      allowed_cargo_types: ["General Cargo"],
+    });
+
+    // 5a. Driver milik perusahaan lain (prov2) ditolak saat membuat trip oleh prov1
+    const crossDriverTripRes = await fetch(`${baseUrl}/api/trips`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: prov1Cookie },
+      body: JSON.stringify({
+        vehicle_id: vehValidId,
+        driver_user_id: drvOtherCompany.userId,
+        origin_location: "Jakarta",
+        destination_location: "Surabaya",
+        planned_departure_at: "2028-07-10T08:00:00.000Z",
+        planned_arrival_at: "2028-07-11T08:00:00.000Z",
+        offered_weight_kg: 8000,
+        offered_volume_m3: 30,
+      }),
+    });
+    assert.equal(crossDriverTripRes.status, 404);
+
+    // Trip valid milik prov1
+    const tripWithDriver = await createAndPublishTrip(prov1Cookie, {
+      vehicle_id: vehValidId,
+      driver_user_id: drvValid.userId,
+      origin_location: "Jakarta",
+      destination_location: "Surabaya",
+      planned_departure_at: "2028-07-10T08:00:00.000Z",
+      planned_arrival_at: "2028-07-11T08:00:00.000Z",
+      offered_weight_kg: 10000,
+      offered_volume_m3: 35,
+    });
+
+    // Trip scheduled tanpa driver (simulasi seed/SQL langsung)
+    const noDriverInsertRes = await pool.query(
+      `INSERT INTO trips (
+         company_id, vehicle_id, driver_user_id, origin_location, destination_location,
+         planned_departure_at, planned_arrival_at, offered_weight_kg, offered_volume_m3, status
+       ) VALUES (
+         $1, $2, NULL, 'Jakarta', 'Surabaya',
+         '2028-07-10T09:00:00.000Z', '2028-07-11T09:00:00.000Z', 10000, 35, 'scheduled'
+       ) RETURNING id`,
+      [prov1CompanyId, vehNoDrvId]
+    );
+    const tripWithoutDriverId = noDriverInsertRes.rows[0].id;
+    createdTripIds.push(tripWithoutDriverId);
+
+    const shipTest = await createShipment(reqCookie, {
+      origin_location: "Jakarta",
+      destination_location: "Surabaya",
+      pickup_scheduled_at: "2028-07-10T06:00:00.000Z",
+      delivery_deadline_at: "2028-07-11T18:00:00.000Z",
+      cargo_type: "General Cargo",
+      weight_kg: 3000,
+      volume_m3: 10,
+      required_vehicle_type: "Wingbox",
+    });
+
+    // 1. Trip tanpa driver tidak muncul di available-trips
+    const availRes = await fetch(
+      `${baseUrl}/api/bookings/available-trips?shipmentRequestId=${shipTest.id}`,
+      { headers: { Cookie: reqCookie } }
+    );
+    const availBody = await availRes.json();
+    assert.equal(availRes.status, 200);
+    const availIds = availBody.data.available_trips.map((t) => t.id);
+    assert.equal(availIds.includes(tripWithDriver.id), true);
+    assert.equal(availIds.includes(tripWithoutDriverId), false);
+
+    // 3. POST /api/bookings ke trip tanpa driver ditolak eksplisit
+    const bookNoDrvRes = await fetch(`${baseUrl}/api/bookings`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: reqCookie },
+      body: JSON.stringify({
+        shipmentRequestId: shipTest.id,
+        tripId: tripWithoutDriverId,
+      }),
+    });
+    const bookNoDrvBody = await bookNoDrvRes.json();
+    assert.equal(bookNoDrvRes.status, 409);
+    assert.equal(bookNoDrvBody.error.code, "DRIVER_REQUIRED_FOR_BOOKING");
+
+    // 8. Buat booking valid (pending) -> driver_contact null, driver_contact_status pending_approval
+    const createValidRes = await fetch(`${baseUrl}/api/bookings`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: reqCookie },
+      body: JSON.stringify({
+        shipmentRequestId: shipTest.id,
+        tripId: tripWithDriver.id,
+      }),
+    });
+    const createValidBody = await createValidRes.json();
+    assert.equal(createValidRes.status, 201);
+    assert.equal(createValidBody.data.booking.status, "pending");
+    assert.equal(createValidBody.data.booking.driver_contact, null);
+    assert.equal(
+      createValidBody.data.booking.driver_contact_status,
+      "pending_approval"
+    );
+    const bookingId = createValidBody.data.booking.id;
+    createdBookingIds.push(bookingId);
+
+    // 4. Bila driver trip terhapus sebelum approval, accept ditolak dan transaksi rollback
+    await pool.query(
+      "UPDATE trips SET driver_user_id = NULL WHERE id = $1",
+      [tripWithDriver.id]
+    );
+    const acceptNoDrvRes = await fetch(
+      `${baseUrl}/api/bookings/${bookingId}/accept`,
+      {
+        method: "PATCH",
+        headers: { Cookie: prov1Cookie },
+      }
+    );
+    const acceptNoDrvBody = await acceptNoDrvRes.json();
+    assert.equal(acceptNoDrvRes.status, 409);
+    assert.equal(acceptNoDrvBody.error.code, "DRIVER_REQUIRED_FOR_BOOKING");
+
+    const rollbackCheckRes = await pool.query(
+      `SELECT b.status AS booking_status, sr.status AS shipment_status
+       FROM bookings b
+       INNER JOIN shipment_requests sr ON sr.id = b.shipment_request_id
+       WHERE b.id = $1`,
+      [bookingId]
+    );
+    assert.equal(rollbackCheckRes.rows[0].booking_status, "pending");
+    assert.equal(rollbackCheckRes.rows[0].shipment_status, "open");
+
+    // Kembalikan driver lalu approve booking -> confirmed + available driver_contact
+    await pool.query("UPDATE trips SET driver_user_id = $1 WHERE id = $2", [
+      drvValid.userId,
+      tripWithDriver.id,
+    ]);
+    const acceptOkRes = await fetch(
+      `${baseUrl}/api/bookings/${bookingId}/accept`,
+      {
+        method: "PATCH",
+        headers: { Cookie: prov1Cookie },
+      }
+    );
+    const acceptOkBody = await acceptOkRes.json();
+    assert.equal(acceptOkRes.status, 200);
+    assert.equal(acceptOkBody.data.booking.status, "confirmed");
+    assert.equal(
+      acceptOkBody.data.booking.driver_contact_status,
+      "available"
+    );
+    assert.ok(acceptOkBody.data.booking.driver_contact.full_name);
+
+    // 7. Simulasi booking confirmed historis tanpa driver_user_id -> tidak crash, status 'unassigned', contact null
+    await pool.query(
+      "UPDATE trips SET driver_user_id = NULL WHERE id = $1",
+      [tripWithDriver.id]
+    );
+    const unassignedDetailRes = await fetch(
+      `${baseUrl}/api/bookings/${bookingId}`,
+      { headers: { Cookie: reqCookie } }
+    );
+    const unassignedDetailBody = await unassignedDetailRes.json();
+    assert.equal(unassignedDetailRes.status, 200);
+    assert.equal(unassignedDetailBody.data.booking.status, "confirmed");
+    assert.equal(unassignedDetailBody.data.booking.driver_contact, null);
+    assert.equal(
+      unassignedDetailBody.data.booking.driver_contact_status,
+      "unassigned"
+    );
   });
 });

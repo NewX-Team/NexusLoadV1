@@ -5,6 +5,7 @@ import {
   scoreBackhaulOpportunities,
 } from "./aiEngineClient.js";
 import { getCompanyProfileByUserId } from "./companyService.js";
+import { insertCompanyNotifications } from "./notificationService.js";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -1031,7 +1032,8 @@ export async function listCompanyBackhaulRecommendations(
 export async function updateBackhaulRecommendationStatus(
   userId,
   recommendationId,
-  nextStatus
+  nextStatus,
+  options = {}
 ) {
   assertValidUuid(recommendationId, "recommendation ID");
   if (!["viewed", "accepted", "dismissed"].includes(nextStatus)) {
@@ -1044,6 +1046,8 @@ export async function updateBackhaulRecommendationStatus(
     );
   }
 
+  const insertNotificationsFn =
+    options.insertCompanyNotifications || insertCompanyNotifications;
   const company = await resolveVerifiedCompanyForUser(userId);
   const pool = getDatabasePool();
   const client = await pool.connect();
@@ -1052,9 +1056,19 @@ export async function updateBackhaulRecommendationStatus(
     await client.query("BEGIN");
 
     const existingRes = await client.query(
-      `SELECT ar.id, ar.status
+      `SELECT
+         ar.id,
+         ar.status,
+         ar.trip_id,
+         ar.shipment_request_id,
+         t.company_id AS provider_company_id,
+         pc.name AS provider_company_name,
+         sr.requester_company_id,
+         sr.status AS shipment_status
        FROM ai_recommendations ar
        INNER JOIN trips t ON t.id = ar.trip_id
+       INNER JOIN companies pc ON pc.id = t.company_id
+       INNER JOIN shipment_requests sr ON sr.id = ar.shipment_request_id
        WHERE ar.id = $1 AND t.company_id = $2
        FOR UPDATE OF ar`,
       [recommendationId, company.id]
@@ -1067,7 +1081,8 @@ export async function updateBackhaulRecommendationStatus(
       });
     }
 
-    const currentStatus = existingRes.rows[0].status;
+    const existing = existingRes.rows[0];
+    const currentStatus = existing.status;
     if (currentStatus === "expired" || currentStatus === "dismissed") {
       throw new BackhaulOpportunityError(
         `Recommendation with status '${currentStatus}' cannot be changed`,
@@ -1085,6 +1100,26 @@ export async function updateBackhaulRecommendationStatus(
        RETURNING id, trip_id, shipment_request_id, recommendation_score, model_version, status, generated_at`,
       [nextStatus, recommendationId]
     );
+
+    const isNewAcceptance =
+      nextStatus === "accepted" &&
+      (currentStatus === "suggested" || currentStatus === "viewed") &&
+      existing.shipment_status === "open" &&
+      existing.requester_company_id !== existing.provider_company_id;
+
+    if (isNewAcceptance) {
+      await insertNotificationsFn(client, existing.requester_company_id, {
+        notificationType: "ai_backhaul_interest",
+        title: "Ada Perusahaan Berminat dengan Shipment Anda",
+        message: `${existing.provider_company_name} tertarik dengan permintaan pengiriman Anda melalui AI Backhaul.`,
+        metadata: {
+          recommendation_id: existing.id,
+          shipment_request_id: existing.shipment_request_id,
+          trip_id: existing.trip_id,
+          provider_company_id: existing.provider_company_id,
+        },
+      });
+    }
 
     await client.query("COMMIT");
 

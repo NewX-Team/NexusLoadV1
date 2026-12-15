@@ -1,4 +1,8 @@
 import { getDatabasePool } from "../config/database.js";
+import {
+  ACTIVE_BOOKING_STATUSES,
+  isTripCompatibleForShipment,
+} from "./bookingService.js";
 import { getCompanyProfileByUserId } from "./companyService.js";
 
 const UUID_REGEX =
@@ -55,6 +59,14 @@ export function serializeShipment(row) {
     has_active_booking:
       row.has_active_booking !== undefined
         ? Boolean(row.has_active_booking)
+        : undefined,
+    approved_booking_id:
+      row.approved_booking_id !== undefined
+        ? row.approved_booking_id || null
+        : undefined,
+    interested_providers_count:
+      row.interested_providers_count !== undefined
+        ? Number(row.interested_providers_count)
         : undefined,
     created_at: row.created_at,
     updated_at: row.updated_at,
@@ -232,7 +244,20 @@ export async function listCompanyShipments(userId, filters = {}) {
            FROM bookings b
            WHERE b.shipment_request_id = sr.id
              AND b.status IN ('pending', 'confirmed', 'in_progress', 'completed')
-         ) AS has_active_booking
+         ) AS has_active_booking,
+         CASE
+           WHEN sr.status = 'open' THEN (
+             SELECT COUNT(DISTINCT t.company_id)::int
+             FROM ai_recommendations ar
+             INNER JOIN trips t ON t.id = ar.trip_id
+             INNER JOIN companies pc ON pc.id = t.company_id
+             WHERE ar.shipment_request_id = sr.id
+               AND ar.status = 'accepted'
+               AND t.company_id <> sr.requester_company_id
+               AND pc.verification_status = 'verified'
+           )
+           ELSE 0
+         END AS interested_providers_count
        FROM shipment_requests sr
        WHERE ${whereClause}
        ORDER BY sr.created_at DESC, sr.pickup_scheduled_at ASC
@@ -295,7 +320,29 @@ export async function getCompanyShipmentById(userId, shipmentId) {
          FROM bookings b
          WHERE b.shipment_request_id = sr.id
            AND b.status IN ('pending', 'confirmed', 'in_progress', 'completed')
-       ) AS has_active_booking
+       ) AS has_active_booking,
+       (
+         SELECT b.id
+         FROM bookings b
+         WHERE b.shipment_request_id = sr.id
+           AND b.requester_company_id = sr.requester_company_id
+           AND b.status IN ('confirmed', 'in_progress', 'completed')
+         ORDER BY b.agreed_at DESC NULLS LAST, b.created_at DESC
+         LIMIT 1
+       ) AS approved_booking_id,
+       CASE
+         WHEN sr.status = 'open' THEN (
+           SELECT COUNT(DISTINCT t.company_id)::int
+           FROM ai_recommendations ar
+           INNER JOIN trips t ON t.id = ar.trip_id
+           INNER JOIN companies pc ON pc.id = t.company_id
+           WHERE ar.shipment_request_id = sr.id
+             AND ar.status = 'accepted'
+             AND t.company_id <> sr.requester_company_id
+             AND pc.verification_status = 'verified'
+         )
+         ELSE 0
+       END AS interested_providers_count
      FROM shipment_requests sr
      WHERE sr.id = $1 AND sr.requester_company_id = $2
      LIMIT 1`,
@@ -309,8 +356,151 @@ export async function getCompanyShipmentById(userId, shipmentId) {
     });
   }
 
+  const shipmentRow = res.rows[0];
+  let interestedOffers = [];
+
+  if (shipmentRow.status === "open") {
+    const offersRes = await pool.query(
+      `SELECT
+         ar.id AS recommendation_id,
+         ar.generated_at,
+         pc.id AS provider_company_id,
+         pc.name AS provider_company_name,
+         pc.verification_status AS provider_verification_status,
+         t1.id AS first_trip_id,
+         t1.origin_location AS first_trip_origin_location,
+         t1.destination_location AS first_trip_destination_location,
+         t1.status AS first_trip_status,
+         t1.planned_departure_at AS first_trip_planned_departure_at,
+         t1.planned_arrival_at AS first_trip_planned_arrival_at
+       FROM ai_recommendations ar
+       INNER JOIN trips t1 ON t1.id = ar.trip_id
+       INNER JOIN companies pc ON pc.id = t1.company_id
+       WHERE ar.shipment_request_id = $1
+         AND ar.status = 'accepted'
+         AND t1.company_id <> $2
+         AND pc.verification_status = 'verified'
+       ORDER BY ar.generated_at DESC, ar.id DESC`,
+      [shipmentRow.id, shipmentRow.requester_company_id]
+    );
+
+    if (offersRes.rowCount > 0) {
+      const providerCompanyIds = [
+        ...new Set(offersRes.rows.map((row) => row.provider_company_id)),
+      ];
+
+      const returnTripsRes = await pool.query(
+        `WITH trip_allocations AS (
+           SELECT
+             b.trip_id,
+             COALESCE(SUM(b.allocated_weight_kg), 0) AS allocated_weight_kg,
+             COALESCE(SUM(b.allocated_volume_m3), 0) AS allocated_volume_m3
+           FROM bookings b
+           WHERE b.status = ANY($2::text[])
+           GROUP BY b.trip_id
+         )
+         SELECT
+           t2.id,
+           t2.company_id,
+           t2.driver_user_id,
+           c.verification_status AS provider_verification_status,
+           t2.origin_location,
+           t2.destination_location,
+           t2.planned_departure_at,
+           t2.planned_arrival_at,
+           t2.offered_weight_kg,
+           t2.offered_volume_m3,
+           t2.status,
+           v.id AS vehicle_id,
+           v.plate_number,
+           v.vehicle_type,
+           dp.company_id AS driver_company_id,
+           du.is_active AS driver_is_active,
+           COALESCE(ta.allocated_weight_kg, 0) AS allocated_weight_kg,
+           COALESCE(ta.allocated_volume_m3, 0) AS allocated_volume_m3
+         FROM trips t2
+         INNER JOIN companies c ON c.id = t2.company_id
+         INNER JOIN vehicles v ON v.id = t2.vehicle_id
+         LEFT JOIN driver_profiles dp ON dp.user_id = t2.driver_user_id
+         LEFT JOIN users du ON du.id = dp.user_id
+         LEFT JOIN trip_allocations ta ON ta.trip_id = t2.id
+         WHERE t2.company_id = ANY($1::uuid[])
+           AND t2.status = 'scheduled'
+           AND t2.driver_user_id IS NOT NULL
+         ORDER BY t2.planned_departure_at ASC, t2.created_at DESC`,
+        [providerCompanyIds, ACTIVE_BOOKING_STATUSES]
+      );
+
+      const compatibleTripsByCompany = new Map();
+      for (const t2Row of returnTripsRes.rows) {
+        const allocated = {
+          allocated_weight_kg: t2Row.allocated_weight_kg,
+          allocated_volume_m3: t2Row.allocated_volume_m3,
+        };
+        if (!isTripCompatibleForShipment(t2Row, shipmentRow, allocated)) {
+          continue;
+        }
+
+        const offeredWeight = Number(t2Row.offered_weight_kg);
+        const offeredVolume = Number(t2Row.offered_volume_m3);
+        const allocatedWeight = Number(t2Row.allocated_weight_kg || 0);
+        const allocatedVolume = Number(t2Row.allocated_volume_m3 || 0);
+
+        const serializedTrip = {
+          id: t2Row.id,
+          origin_location: t2Row.origin_location,
+          destination_location: t2Row.destination_location,
+          planned_departure_at: t2Row.planned_departure_at,
+          planned_arrival_at: t2Row.planned_arrival_at,
+          status: t2Row.status,
+          offered_weight_kg: offeredWeight,
+          offered_volume_m3: offeredVolume,
+          remaining_weight_kg: Number(
+            (offeredWeight - allocatedWeight).toFixed(2)
+          ),
+          remaining_volume_m3: Number(
+            (offeredVolume - allocatedVolume).toFixed(2)
+          ),
+          vehicle: {
+            id: t2Row.vehicle_id,
+            plate_number: t2Row.plate_number,
+            vehicle_type: t2Row.vehicle_type,
+          },
+        };
+
+        const existingList = compatibleTripsByCompany.get(t2Row.company_id) || [];
+        existingList.push(serializedTrip);
+        compatibleTripsByCompany.set(t2Row.company_id, existingList);
+      }
+
+      interestedOffers = offersRes.rows.map((row) => ({
+        recommendation_id: row.recommendation_id,
+        provider_company: {
+          id: row.provider_company_id,
+          name: row.provider_company_name,
+          verification_status: row.provider_verification_status,
+        },
+        first_trip: {
+          id: row.first_trip_id,
+          origin_location: row.first_trip_origin_location,
+          destination_location: row.first_trip_destination_location,
+          status: row.first_trip_status,
+          planned_departure_at: row.first_trip_planned_departure_at,
+          planned_arrival_at: row.first_trip_planned_arrival_at,
+        },
+        offer_status: "interested",
+        matching_return_trips: (
+          compatibleTripsByCompany.get(row.provider_company_id) || []
+        ).filter((trip) => trip.id !== row.first_trip_id),
+      }));
+    }
+  }
+
   return {
-    shipment: serializeShipment(res.rows[0]),
+    shipment: {
+      ...serializeShipment(shipmentRow),
+      interested_offers: interestedOffers,
+    },
   };
 }
 

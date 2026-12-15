@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ClipboardCheck, Search, X } from "lucide-react";
+import { ClipboardCheck, Search } from "lucide-react";
 import { fetchCurrentUser } from "@/lib/api/auth";
 import {
   fetchCompanyShipments,
@@ -14,6 +14,7 @@ import {
   cancelBookingRequest,
   createBookingRequest,
   fetchAvailableTripsForShipment,
+  fetchCompanyBookingDetail,
   fetchCompanyBookings,
   formatBookingDateTime,
   rejectBookingRequest,
@@ -21,6 +22,7 @@ import {
   type BookingRecord,
   type BookingsListData,
 } from "@/lib/api/bookings";
+import { BookingDetailModal } from "@/components/BookingDetailModal";
 import { BookingStatusBadge } from "@/components/BookingStatusBadge";
 import { ShipmentStatusBadge } from "@/components/ShipmentStatusBadge";
 import { TripStatusBadge } from "@/components/TripStatusBadge";
@@ -75,7 +77,21 @@ export function BookingsContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialShipmentIdParam = searchParams.get("shipmentRequestId") ?? "";
+  const initialTripIdParam = searchParams.get("tripId") ?? "";
+  const initialBookingIdParam = searchParams.get("bookingId") ?? "";
   const initialTabParam = searchParams.get("tab");
+  const handledDeepLinkBookingIdRef = useRef<string | null>(null);
+  const handledInitialTripRef = useRef<string | null>(null);
+  const pendingTripIdRef = useRef(initialTripIdParam);
+
+  useEffect(() => {
+    if (
+      initialTripIdParam &&
+      handledInitialTripRef.current !== initialTripIdParam
+    ) {
+      pendingTripIdRef.current = initialTripIdParam;
+    }
+  }, [initialTripIdParam]);
 
   const [gateState, setGateState] = useState<GateState>({ status: "loading" });
   const [activeTab, setActiveTab] = useState<BookingsTab>(() => {
@@ -100,9 +116,11 @@ export function BookingsContent() {
 
   const [incomingStatusFilter, setIncomingStatusFilter] = useState("");
   const [outgoingStatusFilter, setOutgoingStatusFilter] = useState("");
-  const [detailBooking, setDetailBooking] = useState<BookingRecord | null>(
-    null
-  );
+  const [detailBookingTarget, setDetailBookingTarget] = useState<{
+    id: string;
+    initialBooking?: BookingRecord | null;
+  } | null>(null);
+  const [detailRefreshNonce, setDetailRefreshNonce] = useState(0);
 
   const [confirmDialog, setConfirmDialog] =
     useState<ConfirmDialogState | null>(null);
@@ -113,26 +131,32 @@ export function BookingsContent() {
   } | null>(null);
 
   const loadTripsForShipment = useCallback(
-    async (shipmentId: string, signal?: AbortSignal) => {
+    async (
+      shipmentId: string,
+      signal?: AbortSignal
+    ): Promise<{ trips: AvailableTripRecord[]; error: string | null }> => {
       if (!shipmentId) {
         setAvailableTrips([]);
         setTripsError("");
         setTripsLoading(false);
-        return;
+        return { trips: [], error: null };
       }
 
       const res = await fetchAvailableTripsForShipment(shipmentId, signal);
-      if (signal?.aborted) return;
+      if (signal?.aborted) {
+        return { trips: [], error: null };
+      }
 
       setTripsLoading(false);
       if (!res.ok) {
         setAvailableTrips([]);
         setTripsError(res.message);
-        return;
+        return { trips: [], error: res.message };
       }
 
       setTripsError("");
       setAvailableTrips(res.data.available_trips);
+      return { trips: res.data.available_trips, error: null };
     },
     []
   );
@@ -175,14 +199,118 @@ export function BookingsContent() {
       setSelectedShipmentId(targetShipmentId);
       if (targetShipmentId) {
         setTripsLoading(true);
-        await loadTripsForShipment(targetShipmentId, signal);
+        const { trips: loadedTrips, error: tripsLoadError } =
+          await loadTripsForShipment(targetShipmentId, signal);
+        if (signal?.aborted) return;
+
+        const targetInitialTripId = pendingTripIdRef.current;
+        if (
+          targetInitialTripId &&
+          handledInitialTripRef.current !== targetInitialTripId &&
+          targetShipmentId === initialShipmentIdParam
+        ) {
+          handledInitialTripRef.current = targetInitialTripId;
+          pendingTripIdRef.current = "";
+          const matchedShipment =
+            openShipments.find((s) => s.id === targetShipmentId) ?? null;
+          const matchedTrip =
+            loadedTrips.find((t) => t.id === targetInitialTripId) ?? null;
+
+          if (matchedShipment && matchedTrip) {
+            if (matchedTrip.already_requested_pending) {
+              setActionFeedback({
+                type: "error",
+                message:
+                  "Permintaan booking untuk trip balik ini sudah pernah diajukan dan masih berstatus pending.",
+              });
+            } else {
+              setConfirmDialog({
+                kind: "create",
+                shipment: matchedShipment,
+                trip: matchedTrip,
+              });
+            }
+          } else if (!tripsLoadError) {
+            setActionFeedback({
+              type: "error",
+              message:
+                "Trip balik yang dipilih sudah tidak tersedia atau tidak memenuhi syarat booking shipment ini.",
+            });
+          }
+
+          router.replace(
+            `/dashboard/bookings?shipmentRequestId=${encodeURIComponent(
+              targetShipmentId
+            )}&tab=search`,
+            { scroll: false }
+          );
+        }
       } else {
         setAvailableTrips([]);
         setTripsError("");
       }
     },
-    [router, loadTripsForShipment]
+    [
+      router,
+      loadTripsForShipment,
+      initialShipmentIdParam,
+    ]
   );
+
+  useEffect(() => {
+    if (!initialBookingIdParam) {
+      handledDeepLinkBookingIdRef.current = null;
+      return;
+    }
+
+    if (gateState.status !== "ready") return;
+    if (handledDeepLinkBookingIdRef.current === initialBookingIdParam) return;
+
+    handledDeepLinkBookingIdRef.current = initialBookingIdParam;
+
+    let active = true;
+    const controller = new AbortController();
+
+    fetchCompanyBookingDetail(initialBookingIdParam, controller.signal).then(
+      (res) => {
+        if (!active || controller.signal.aborted) return;
+
+        if (!res.ok) {
+          setActionFeedback({
+            type: "error",
+            message:
+              res.message || "Detail booking dari notifikasi tidak ditemukan.",
+          });
+          router.replace("/dashboard/bookings", { scroll: false });
+          return;
+        }
+
+        const loaded = res.data.booking;
+        const resolvedTab: BookingsTab =
+          initialTabParam === "incoming" ||
+          initialTabParam === "outgoing" ||
+          initialTabParam === "search"
+            ? initialTabParam
+            : loaded.role_for_current_company === "provider"
+              ? "incoming"
+              : "outgoing";
+
+        setActiveTab(resolvedTab);
+        setDetailBookingTarget({
+          id: loaded.id,
+          initialBooking: loaded,
+        });
+        router.replace(`/dashboard/bookings?tab=${resolvedTab}`, {
+          scroll: false,
+        });
+      }
+    );
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [initialBookingIdParam, initialTabParam, gateState.status, router]);
 
   useEffect(() => {
     let active = true;
@@ -251,10 +379,11 @@ export function BookingsContent() {
         return;
       }
 
+      setActiveTab("outgoing");
       setActionFeedback({
         type: "success",
         message:
-          "Permintaan booking berhasil dikirim dengan status pending. Pantau statusnya di tab Booking Saya.",
+          "Permintaan booking berhasil dikirim dengan status Menunggu Persetujuan (Pending). Kontak pengemudi tersedia setelah perusahaan penyedia menyetujui permintaan ini.",
       });
       await loadWorkspace(confirmDialog.shipment.id);
       return;
@@ -284,9 +413,9 @@ export function BookingsContent() {
         : "Booking berhasil dibatalkan.";
 
     setActionFeedback({ type: "success", message: successText });
-    setDetailBooking((prev) =>
-      prev && prev.id === res.data.booking.id ? res.data.booking : prev
-    );
+    if (detailBookingTarget?.id === res.data.booking.id) {
+      setDetailRefreshNonce((n) => n + 1);
+    }
     await loadWorkspace(selectedShipmentId);
   }
 
@@ -507,43 +636,83 @@ export function BookingsContent() {
                   options={openShipments.map((s) => ({
                     value: s.id,
                     label: `${s.origin_location} → ${s.destination_location} · ${s.cargo_type}`,
-                    description: `${s.weight_kg.toLocaleString("id-ID")} kg · ${s.volume_m3} m³`,
+                    description: `${s.weight_kg.toLocaleString("id-ID")} kg · ${s.volume_m3} m³${
+                      s.status === "open" &&
+                      (s.interested_providers_count ?? 0) > 0
+                        ? ` · Ada ${s.interested_providers_count} perusahaan berminat`
+                        : ""
+                    }`,
                     keywords: `${s.origin_location} ${s.destination_location} ${s.cargo_type}`,
                   }))}
                   className="mt-2"
                 />
 
                 {selectedShipment && (
-                  <dl className="mt-3 grid gap-3 rounded-[6px] border border-[#18324B]/14 bg-[#ECE7DA]/55 p-3.5 text-xs sm:grid-cols-3">
-                    <div>
-                      <dt className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#18324B]/60">
-                        Jadwal Pickup
-                      </dt>
-                      <dd className="mt-0.5 font-mono font-medium text-[#18324B]">
-                        {formatBookingDateTime(
-                          selectedShipment.pickup_scheduled_at
+                  <div className="mt-3 space-y-2.5 rounded-[6px] border border-[#18324B]/14 bg-[#ECE7DA]/55 p-3.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#18324B]/10 pb-2.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#18324B]/65">
+                          Status Shipment:
+                        </span>
+                        <ShipmentStatusBadge status={selectedShipment.status} />
+                        {selectedShipment.status === "open" && (
+                          <span className="text-[11px] text-[#18324B]/74">
+                            Open — Menunggu Booking Disetujui
+                          </span>
                         )}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#18324B]/60">
-                        Deadline
-                      </dt>
-                      <dd className="mt-0.5 font-mono font-medium text-[#18324B]">
-                        {formatBookingDateTime(
-                          selectedShipment.delivery_deadline_at
+                        {selectedShipment.status === "open" &&
+                          (selectedShipment.interested_providers_count ?? 0) >
+                            0 && (
+                            <span className="inline-flex rounded-[4px] border border-[#C8754D]/55 bg-[#C8754D]/16 px-2 py-0.5 text-[11px] font-semibold text-[#8C3F19]">
+                              Ada Perusahaan Berminat (
+                              {selectedShipment.interested_providers_count})
+                            </span>
+                          )}
+                      </div>
+
+                      {selectedShipment.status === "open" &&
+                        (selectedShipment.interested_providers_count ?? 0) >
+                          0 && (
+                          <Link
+                            href={`/dashboard/shipments?shipmentId=${selectedShipment.id}`}
+                            className="inline-flex items-center font-semibold text-[#18324B] underline decoration-[#C8754D] underline-offset-2 hover:text-[#9A4B28]"
+                          >
+                            Lihat Detail &amp; Provider Berminat →
+                          </Link>
                         )}
-                      </dd>
                     </div>
-                    <div>
-                      <dt className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#18324B]/60">
-                        Armada Dibutuhkan
-                      </dt>
-                      <dd className="mt-0.5 font-semibold text-[#18324B]">
-                        {selectedShipment.required_vehicle_type || "Fleksibel"}
-                      </dd>
-                    </div>
-                  </dl>
+
+                    <dl className="grid gap-3 sm:grid-cols-3">
+                      <div>
+                        <dt className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#18324B]/60">
+                          Jadwal Pickup
+                        </dt>
+                        <dd className="mt-0.5 font-mono font-medium text-[#18324B]">
+                          {formatBookingDateTime(
+                            selectedShipment.pickup_scheduled_at
+                          )}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#18324B]/60">
+                          Deadline
+                        </dt>
+                        <dd className="mt-0.5 font-mono font-medium text-[#18324B]">
+                          {formatBookingDateTime(
+                            selectedShipment.delivery_deadline_at
+                          )}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#18324B]/60">
+                          Armada Dibutuhkan
+                        </dt>
+                        <dd className="mt-0.5 font-semibold text-[#18324B]">
+                          {selectedShipment.required_vehicle_type || "Fleksibel"}
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
                 )}
               </div>
 
@@ -706,14 +875,30 @@ export function BookingsContent() {
                   <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <BookingStatusBadge status={booking.status} />
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#18324B]/74">
+                          <span>Status Booking:</span>
+                          <BookingStatusBadge status={booking.status} />
+                          {booking.status === "pending" && (
+                            <span className="text-[#8C3F19]">
+                              (Menunggu Persetujuan)
+                            </span>
+                          )}
+                        </span>
                         {booking.requester_company && (
                           <span className="inline-flex rounded-[4px] border border-[#18324B]/18 bg-[#ECE7DA]/75 px-2 py-0.5 text-xs font-semibold text-[#18324B]">
                             Requester: {booking.requester_company.name}
                           </span>
                         )}
                         {booking.shipment && (
-                          <ShipmentStatusBadge status={booking.shipment.status} />
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#18324B]/74">
+                            <span>Status Shipment:</span>
+                            <ShipmentStatusBadge
+                              status={booking.shipment.status}
+                            />
+                            {booking.shipment.status === "open" && (
+                              <span>— Menunggu Booking Disetujui</span>
+                            )}
+                          </span>
                         )}
                       </div>
 
@@ -791,7 +976,12 @@ export function BookingsContent() {
                         )}
                       <button
                         type="button"
-                        onClick={() => setDetailBooking(booking)}
+                        onClick={() =>
+                          setDetailBookingTarget({
+                            id: booking.id,
+                            initialBooking: booking,
+                          })
+                        }
                         className={consoleSecondaryBtnClass}
                       >
                         Detail
@@ -849,16 +1039,42 @@ export function BookingsContent() {
                   <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <BookingStatusBadge status={booking.status} />
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#18324B]/74">
+                          <span>Status Booking:</span>
+                          <BookingStatusBadge status={booking.status} />
+                          {booking.status === "pending" && (
+                            <span className="text-[#8C3F19]">
+                              (Menunggu Persetujuan)
+                            </span>
+                          )}
+                        </span>
                         {booking.provider_company && (
                           <span className="inline-flex rounded-[4px] border border-[#18324B]/18 bg-[#ECE7DA]/75 px-2 py-0.5 text-xs font-semibold text-[#18324B]">
                             Provider: {booking.provider_company.name}
                           </span>
                         )}
                         {booking.trip && (
-                          <TripStatusBadge status={booking.trip.status} />
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#18324B]/74">
+                            <span>Status Trip:</span>
+                            <TripStatusBadge status={booking.trip.status} />
+                          </span>
                         )}
                       </div>
+
+                      {booking.status === "pending" && (
+                        <p className="text-[11px] text-[#18324B]/68">
+                          Kontak pengemudi belum tersedia hingga provider
+                          menyetujui booking.
+                        </p>
+                      )}
+                      {(booking.status === "confirmed" ||
+                        booking.status === "in_progress" ||
+                        booking.status === "completed") &&
+                        booking.driver_contact && (
+                          <p className="inline-flex rounded-[4px] border border-[#18324B]/24 bg-[#18324B]/8 px-2 py-0.5 text-[11px] font-semibold text-[#18324B]">
+                            Kontak pengemudi tersedia — buka Detail
+                          </p>
+                        )}
 
                       <h2 className="text-lg font-semibold text-[#18324B]">
                         {booking.trip?.origin_location} →{" "}
@@ -912,7 +1128,12 @@ export function BookingsContent() {
                       )}
                       <button
                         type="button"
-                        onClick={() => setDetailBooking(booking)}
+                        onClick={() =>
+                          setDetailBookingTarget({
+                            id: booking.id,
+                            initialBooking: booking,
+                          })
+                        }
                         className={consoleSecondaryBtnClass}
                       >
                         Detail
@@ -1037,105 +1258,13 @@ export function BookingsContent() {
       )}
 
       {/* Detail Modal */}
-      {detailBooking && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2133]/70 p-4"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[6px] border border-[#18324B]/25 bg-[#FBF9F4] p-6">
-            <div className="flex items-start justify-between gap-4 border-b border-[#18324B]/14 pb-4">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <BookingStatusBadge status={detailBooking.status} />
-                  <span className="font-mono text-xs text-[#18324B]/60">
-                    #{detailBooking.id.slice(0, 8)}
-                  </span>
-                </div>
-                <h2 className="mt-1.5 text-xl font-bold text-[#18324B]">
-                  {detailBooking.trip?.origin_location} →{" "}
-                  {detailBooking.trip?.destination_location}
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDetailBooking(null)}
-                className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-[6px] border border-[#18324B]/18 text-[#18324B]/70 transition-colors hover:bg-[#ECE7DA] hover:text-[#18324B] sm:min-h-8 sm:min-w-8"
-                aria-label="Tutup modal"
-              >
-                <X className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="mt-4 grid gap-4 text-xs sm:grid-cols-2">
-              <div className="space-y-1.5 rounded-[6px] border border-[#18324B]/16 bg-[#ECE7DA]/45 p-4 text-[#18324B]/82">
-                <p className="font-semibold uppercase tracking-[0.05em] text-[#18324B]">
-                  Informasi Shipment
-                </p>
-                <p>Requester: {detailBooking.requester_company?.name}</p>
-                <p>Jenis Barang: {detailBooking.shipment?.cargo_type}</p>
-                <p className="font-mono">
-                  Alokasi:{" "}
-                  {detailBooking.allocated_weight_kg.toLocaleString("id-ID")} kg ·{" "}
-                  {detailBooking.allocated_volume_m3} m³
-                </p>
-                <p className="font-mono">
-                  Pickup:{" "}
-                  {formatBookingDateTime(
-                    detailBooking.shipment?.pickup_scheduled_at
-                  )}
-                </p>
-                <p className="font-mono">
-                  Deadline:{" "}
-                  {formatBookingDateTime(
-                    detailBooking.shipment?.delivery_deadline_at
-                  )}
-                </p>
-                {detailBooking.shipment?.notes && (
-                  <p>Catatan: {detailBooking.shipment.notes}</p>
-                )}
-              </div>
-
-              <div className="space-y-1.5 rounded-[6px] border border-[#18324B]/16 bg-[#ECE7DA]/45 p-4 text-[#18324B]/82">
-                <p className="font-semibold uppercase tracking-[0.05em] text-[#18324B]">
-                  Informasi Trip & Provider
-                </p>
-                <p>Provider: {detailBooking.provider_company?.name}</p>
-                <p className="font-mono">
-                  Armada: {detailBooking.trip?.plate_number} (
-                  {detailBooking.trip?.vehicle_type})
-                </p>
-                <p>Status Trip: {detailBooking.trip?.status}</p>
-                <p className="font-mono">
-                  Rencana Berangkat:{" "}
-                  {formatBookingDateTime(
-                    detailBooking.trip?.planned_departure_at
-                  )}
-                </p>
-                <p className="font-mono">
-                  Rencana Tiba:{" "}
-                  {formatBookingDateTime(detailBooking.trip?.planned_arrival_at)}
-                </p>
-                {detailBooking.agreed_at && (
-                  <p className="font-mono">
-                    Dikonfirmasi Pada:{" "}
-                    {formatBookingDateTime(detailBooking.agreed_at)}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <div className="mt-5 flex justify-end gap-2 border-t border-[#18324B]/14 pt-4">
-              <button
-                type="button"
-                onClick={() => setDetailBooking(null)}
-                className={consolePrimaryBtnClass}
-              >
-                Tutup
-              </button>
-            </div>
-          </div>
-        </div>
+      {detailBookingTarget && (
+        <BookingDetailModal
+          bookingId={detailBookingTarget.id}
+          initialBooking={detailBookingTarget.initialBooking}
+          refreshNonce={detailRefreshNonce}
+          onClose={() => setDetailBookingTarget(null)}
+        />
       )}
     </div>
   );

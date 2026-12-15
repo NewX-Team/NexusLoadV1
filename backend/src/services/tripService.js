@@ -75,6 +75,7 @@ export function serializeTrip(row) {
       ? {
           user_id: row.driver_user_id,
           full_name: row.driver_full_name,
+          email: row.driver_email ?? undefined,
           phone_number: row.driver_phone_number,
           license_number: row.driver_license_number,
           license_type: row.driver_license_type,
@@ -428,6 +429,7 @@ export async function listCompanyTrips(userId, filters = {}) {
          dp.phone_number AS driver_phone_number,
          dp.license_number AS driver_license_number,
          dp.license_type AS driver_license_type,
+         u.email AS driver_email,
          u.is_active AS driver_is_active,
          (SELECT COUNT(*)::int FROM trip_reports tr WHERE tr.trip_id = t.id) AS reports_count
        FROM trips t
@@ -500,6 +502,7 @@ export async function getCompanyTripById(userId, tripId) {
          dp.phone_number AS driver_phone_number,
          dp.license_number AS driver_license_number,
          dp.license_type AS driver_license_type,
+         u.email AS driver_email,
          u.is_active AS driver_is_active
        FROM trips t
        INNER JOIN vehicles v ON v.id = t.vehicle_id
@@ -1041,11 +1044,30 @@ export async function getAuthorizedTripReportPhoto(user, tripId, reportId) {
 
   if (user.account_type === "company") {
     const profile = await getCompanyProfileByUserId(user.id);
-    if (!profile || profile.company.id !== row.company_id) {
+    if (!profile) {
       throw new TripError("Trip report photo not found", {
         statusCode: 404,
         code: "REPORT_PHOTO_NOT_FOUND",
       });
+    }
+
+    if (profile.company.id !== row.company_id) {
+      const bookingAccessRes = await pool.query(
+        `SELECT 1
+         FROM bookings b
+         WHERE b.trip_id = $1
+           AND b.requester_company_id = $2
+           AND b.status IN ('confirmed', 'in_progress', 'completed')
+         LIMIT 1`,
+        [row.trip_id, profile.company.id]
+      );
+
+      if (bookingAccessRes.rowCount === 0) {
+        throw new TripError("Trip report photo not found", {
+          statusCode: 404,
+          code: "REPORT_PHOTO_NOT_FOUND",
+        });
+      }
     }
   } else if (user.account_type === "driver") {
     if (row.driver_user_id !== user.id) {

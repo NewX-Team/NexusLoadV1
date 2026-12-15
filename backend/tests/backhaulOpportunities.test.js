@@ -14,6 +14,7 @@ import {
   evaluateBackhaulCandidate,
   formatPositiveUtilizationRatio,
   serializeStoredRecommendationRow,
+  updateBackhaulRecommendationStatus,
 } from "../src/services/backhaulOpportunityService.js";
 
 dotenv.config({ quiet: true });
@@ -782,6 +783,10 @@ describe("Nexus Opportunity Engine — Backhaul Express Integration", () => {
     const pool = getDatabasePool();
 
     if (createdTripIds.length > 0) {
+      await pool.query(
+        "DELETE FROM bookings WHERE trip_id = ANY($1::uuid[])",
+        [createdTripIds]
+      );
       await pool.query(
         "DELETE FROM ai_recommendations WHERE trip_id = ANY($1::uuid[])",
         [createdTripIds]
@@ -2023,5 +2028,427 @@ describe("Nexus Opportunity Engine — Backhaul Express Integration", () => {
       mockAiMode = "ok";
       delete process.env.AI_ENGINE_MODEL_VERSION;
     }
+  });
+
+  it("8 (Driver Contact Sharing). AI recommendation accepted tanpa booking disetujui TIDAK membocorkan kontak driver; kontak baru terbuka setelah booking disetujui", async () => {
+    mockAiMode = "ok";
+    delete process.env.AI_ENGINE_MODEL_VERSION;
+
+    // 1. Scan & List AI Backhaul tidak mengembalikan data kontak driver
+    const scanRes = await fetch(`${baseUrl}/api/ai/opportunities/backhaul/scan`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: provACookie },
+      body: JSON.stringify({ trip_id: provATrip1Id }),
+    });
+    const scanBody = await scanRes.json();
+    assert.equal(scanRes.status, 200);
+    assert.ok(scanBody.data.recommendations.length >= 1);
+    for (const rec of scanBody.data.recommendations) {
+      assert.equal("driver" in rec, false);
+      assert.equal("driver_contact" in rec, false);
+    }
+
+    const firstRec = scanBody.data.recommendations[0];
+
+    // 2. Tandai rekomendasi AI sebagai 'accepted' ("Saya tertarik") -> belum membuat booking & belum membuka kontak driver
+    const acceptRecRes = await fetch(
+      `${baseUrl}/api/ai/opportunities/backhaul/${firstRec.recommendation_id}/status`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: provACookie },
+        body: JSON.stringify({ status: "accepted" }),
+      }
+    );
+    const acceptRecBody = await acceptRecRes.json();
+    assert.equal(acceptRecRes.status, 200);
+    assert.equal(acceptRecBody.data.recommendation.status, "accepted");
+    assert.equal("driver" in acceptRecBody.data.recommendation, false);
+    assert.equal("driver_contact" in acceptRecBody.data.recommendation, false);
+
+    // 3. Requester mengecek daftar rekomendasi/booking saat rekomendasi AI 'accepted' tetapi belum ada booking disetujui
+    const reqBookingsBefore = await (
+      await fetch(`${baseUrl}/api/bookings?role=outgoing`, {
+        headers: { Cookie: reqCookie },
+      })
+    ).json();
+    assert.equal(
+      reqBookingsBefore.data.bookings.some(
+        (b) => b.shipment_request_id === firstRec.shipment.id && b.driver_contact !== null
+      ),
+      false
+    );
+
+    // 4. Alur penuh: Requester membuat booking nyata terhadap trip eligible -> pending tetap null -> provider accept -> confirmed membuka driver_contact
+    const drvBackhaul = await setupDriver(provACookie, "a_bh_contact");
+    const vehBackhaul = await setupVehicle(provACookie, {
+      plate_number: `L 7777 B${runId.slice(0, 2).toUpperCase()}`,
+      vehicle_type: "Wingbox",
+      max_weight_kg: 10000,
+      max_volume_m3: 35,
+      allowed_cargo_types: ["Electronics", "General Cargo"],
+    });
+    const returnTripId = await createAndPublishTrip(provACookie, {
+      vehicle_id: vehBackhaul,
+      driver_user_id: drvBackhaul,
+      origin_location: firstRec.shipment.origin_location,
+      destination_location: firstRec.shipment.destination_location,
+      planned_departure_at: firstRec.shipment.pickup_scheduled_at,
+      planned_arrival_at: firstRec.shipment.delivery_deadline_at,
+      offered_weight_kg: 8000,
+      offered_volume_m3: 30,
+    });
+
+    // Buat shipment milik reqCookie jika shipment di firstRec milik company lain atau gunakan shipment cocok milik reqCookie
+    const reqShipRes = await fetch(`${baseUrl}/api/shipments`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: reqCookie },
+      body: JSON.stringify({
+        origin_location: firstRec.shipment.origin_location,
+        destination_location: firstRec.shipment.destination_location,
+        pickup_scheduled_at: firstRec.shipment.pickup_scheduled_at,
+        delivery_deadline_at: firstRec.shipment.delivery_deadline_at,
+        cargo_type: "General Cargo",
+        weight_kg: 2500,
+        volume_m3: 8,
+        required_vehicle_type: "Wingbox",
+      }),
+    });
+    const reqShipBody = await reqShipRes.json();
+    assert.equal(reqShipRes.status, 201);
+    createdShipmentIds.push(reqShipBody.data.shipment.id);
+
+    const createBkRes = await fetch(`${baseUrl}/api/bookings`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: reqCookie },
+      body: JSON.stringify({
+        shipmentRequestId: reqShipBody.data.shipment.id,
+        tripId: returnTripId,
+      }),
+    });
+    const createBkBody = await createBkRes.json();
+    assert.equal(createBkRes.status, 201);
+    assert.equal(createBkBody.data.booking.status, "pending");
+    assert.equal(createBkBody.data.booking.driver_contact, null);
+
+    // Provider menyetujui booking -> status 'confirmed' -> kontak driver sekarang terbuka di GET /api/bookings/:id
+    const provAccRes = await fetch(
+      `${baseUrl}/api/bookings/${createBkBody.data.booking.id}/accept`,
+      { method: "PATCH", headers: { Cookie: provACookie } }
+    );
+    assert.equal(provAccRes.status, 200);
+
+    const reqBkDetailRes = await fetch(
+      `${baseUrl}/api/bookings/${createBkBody.data.booking.id}`,
+      { headers: { Cookie: reqCookie } }
+    );
+    const reqBkDetailBody = await reqBkDetailRes.json();
+    assert.equal(reqBkDetailRes.status, 200);
+    assert.equal(reqBkDetailBody.data.booking.status, "confirmed");
+    assert.ok(reqBkDetailBody.data.booking.driver_contact);
+    assert.ok(reqBkDetailBody.data.booking.driver_contact.full_name);
+    assert.ok(reqBkDetailBody.data.booking.driver_contact.email);
+    assert.ok(reqBkDetailBody.data.booking.driver_contact.phone_number);
+    assert.equal(reqBkDetailBody.data.booking.driver_contact.profile_photo_url, null);
+    assert.equal("license_number" in reqBkDetailBody.data.booking.driver_contact, false);
+  });
+
+  it("26. AI Backhaul Interest notifications: idempoten, multi-member requester, isolasi, non-open skip, dan rollback atomik", async () => {
+    const pool = getDatabasePool();
+
+    const pNotif = await setupCompany("pnotif", `PT Provider Minat ${runId}`, true);
+    const rNotif = await setupCompany("rnotif", `PT Requester Notif ${runId}`, true);
+    const outsider = await setupCompany("outnotif", `PT Outsider Notif ${runId}`, true);
+
+    // Tambahkan anggota kedua ('member') ke company requester
+    const memberEmail = `member_rnotif_${runId}@example.com`;
+    const memberReg = await fetch(`${baseUrl}/api/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: `member_rnotif_${runId}`,
+        email: memberEmail,
+        password: "StrongPassword123!",
+      }),
+    });
+    const memberBody = await memberReg.json();
+    assert.equal(memberReg.status, 201);
+    const memberUserId = memberBody.data.user.id;
+    createdUserIds.push(memberUserId);
+
+    const memberLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        identifier: memberEmail,
+        password: "StrongPassword123!",
+      }),
+    });
+    assert.equal(memberLogin.status, 200);
+    const memberCookie = extractCookie(memberLogin);
+
+    await pool.query(
+      `INSERT INTO company_members (company_id, user_id, membership_type)
+       VALUES ($1, $2, 'member')`,
+      [rNotif.companyId, memberUserId]
+    );
+
+    const vehId = await setupVehicle(pNotif.cookie, {
+      plate_number: `B 9921 NT${runId.slice(0, 2).toUpperCase()}`,
+      vehicle_type: "Wingbox",
+      max_weight_kg: 9000,
+      max_volume_m3: 32,
+      allowed_cargo_types: ["Electronics", "General Cargo"],
+    });
+    await pool.query(
+      "UPDATE vehicles SET inspection_status = 'fit' WHERE id = $1",
+      [vehId]
+    );
+    const drvUserId = await setupDriver(pNotif.cookie, `nt_${runId.slice(0, 4)}`);
+
+    const trip1Id = await createAndPublishTrip(pNotif.cookie, {
+      vehicle_id: vehId,
+      driver_user_id: drvUserId,
+      origin_location: "Surabaya",
+      destination_location: "Jakarta",
+      planned_departure_at: T1_DEP,
+      planned_arrival_at: T1_ARR,
+      offered_weight_kg: 8000,
+      offered_volume_m3: 28,
+      notes: "Trip 1 minat AI",
+    });
+
+    const shpSuggested = await createShipment(rNotif.cookie, {
+      origin_location: "Jakarta",
+      destination_location: "Surabaya",
+      pickup_scheduled_at: "2029-05-10T18:00:00.000Z",
+      delivery_deadline_at: "2029-05-11T22:00:00.000Z",
+      cargo_type: "General Cargo",
+      weight_kg: 4000,
+      volume_m3: 14,
+      required_vehicle_type: "Wingbox",
+      notes: "Shipment suggested -> accepted",
+    });
+    const shpSuggestedId = shpSuggested.id;
+
+    const shpViewed = await createShipment(rNotif.cookie, {
+      origin_location: "Jakarta",
+      destination_location: "Surabaya",
+      pickup_scheduled_at: "2029-05-10T19:00:00.000Z",
+      delivery_deadline_at: "2029-05-11T23:00:00.000Z",
+      cargo_type: "General Cargo",
+      weight_kg: 3500,
+      volume_m3: 12,
+      required_vehicle_type: "Wingbox",
+      notes: "Shipment viewed -> accepted",
+    });
+    const shpViewedId = shpViewed.id;
+
+    const shpMatched = await createShipment(rNotif.cookie, {
+      origin_location: "Jakarta",
+      destination_location: "Surabaya",
+      pickup_scheduled_at: "2029-05-10T20:00:00.000Z",
+      delivery_deadline_at: "2029-05-11T23:30:00.000Z",
+      cargo_type: "General Cargo",
+      weight_kg: 3000,
+      volume_m3: 10,
+      required_vehicle_type: "Wingbox",
+      notes: "Shipment non-open",
+    });
+    const shpMatchedId = shpMatched.id;
+
+    // Jalankan scan V1 agar semua rekomendasi terbentuk untuk trip1Id
+    mockAiMode = "ok";
+    const scanRes = await fetch(
+      `${baseUrl}/api/ai/opportunities/backhaul/scan`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: pNotif.cookie,
+        },
+        body: JSON.stringify({ trip_id: trip1Id }),
+      }
+    );
+    assert.equal(scanRes.status, 200);
+
+    const recRowsRes = await pool.query(
+      `SELECT id, shipment_request_id, status
+       FROM ai_recommendations
+       WHERE trip_id = $1 AND shipment_request_id = ANY($2::uuid[])`,
+      [trip1Id, [shpSuggestedId, shpViewedId, shpMatchedId]]
+    );
+    assert.equal(recRowsRes.rowCount, 3);
+    const recSuggested = recRowsRes.rows.find(
+      (r) => r.shipment_request_id === shpSuggestedId
+    );
+    const recViewed = recRowsRes.rows.find(
+      (r) => r.shipment_request_id === shpViewedId
+    );
+    const recMatched = recRowsRes.rows.find(
+      (r) => r.shipment_request_id === shpMatchedId
+    );
+
+    // Ubah shpMatchedId menjadi matched sebelum acceptance
+    await pool.query(
+      "UPDATE shipment_requests SET status = 'matched' WHERE id = $1",
+      [shpMatchedId]
+    );
+
+    // A. Test rollback atomik saat insert notification gagal pada recSuggested
+    const ownerLookup = await pool.query(
+      "SELECT user_id FROM company_members WHERE company_id = $1 AND membership_type = 'owner' LIMIT 1",
+      [pNotif.companyId]
+    );
+    const providerUserId = ownerLookup.rows[0].user_id;
+
+    await assert.rejects(
+      () =>
+        updateBackhaulRecommendationStatus(
+          providerUserId,
+          recSuggested.id,
+          "accepted",
+          {
+            insertCompanyNotifications: async () => {
+              throw new Error("Simulated notification insert failure");
+            },
+          }
+        ),
+      /Simulated notification insert failure/
+    );
+
+    const afterRollbackRes = await pool.query(
+      "SELECT status FROM ai_recommendations WHERE id = $1",
+      [recSuggested.id]
+    );
+    assert.equal(afterRollbackRes.rows[0].status, "suggested");
+
+    // B. viewed -> tidak mengirim notifikasi
+    const viewPatchRes = await fetch(
+      `${baseUrl}/api/ai/opportunities/backhaul/${recViewed.id}/status`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: pNotif.cookie,
+        },
+        body: JSON.stringify({ status: "viewed" }),
+      }
+    );
+    assert.equal(viewPatchRes.status, 200);
+
+    const notifBeforeAccept = await fetch(`${baseUrl}/api/notifications`, {
+      headers: { Cookie: rNotif.cookie },
+    });
+    const notifBeforeAcceptBody = await notifBeforeAccept.json();
+    assert.equal(notifBeforeAcceptBody.unread_count, 0);
+
+    // C. suggested -> accepted (harus mengirim 1 notifikasi ke owner & member requester)
+    const acceptSugRes = await fetch(
+      `${baseUrl}/api/ai/opportunities/backhaul/${recSuggested.id}/status`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: pNotif.cookie,
+        },
+        body: JSON.stringify({ status: "accepted" }),
+      }
+    );
+    assert.equal(acceptSugRes.status, 200);
+
+    // Idempotent repeat PATCH accepted -> TIDAK menambah notifikasi duplikat
+    const repeatAcceptRes = await fetch(
+      `${baseUrl}/api/ai/opportunities/backhaul/${recSuggested.id}/status`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: pNotif.cookie,
+        },
+        body: JSON.stringify({ status: "accepted" }),
+      }
+    );
+    assert.equal(repeatAcceptRes.status, 200);
+
+    // Re-scan setelah accepted -> TIDAK menambah notifikasi duplikat
+    const rescanRes = await fetch(
+      `${baseUrl}/api/ai/opportunities/backhaul/scan`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: pNotif.cookie,
+        },
+        body: JSON.stringify({ trip_id: trip1Id }),
+      }
+    );
+    assert.equal(rescanRes.status, 200);
+
+    // D. viewed -> accepted juga mengirim notifikasi
+    const acceptViewedRes = await fetch(
+      `${baseUrl}/api/ai/opportunities/backhaul/${recViewed.id}/status`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: pNotif.cookie,
+        },
+        body: JSON.stringify({ status: "accepted" }),
+      }
+    );
+    assert.equal(acceptViewedRes.status, 200);
+
+    // E. accepted pada shipment non-open tidak mengirim notifikasi
+    const acceptMatchedRes = await fetch(
+      `${baseUrl}/api/ai/opportunities/backhaul/${recMatched.id}/status`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: pNotif.cookie,
+        },
+        body: JSON.stringify({ status: "accepted" }),
+      }
+    );
+    assert.equal(acceptMatchedRes.status, 200);
+
+    // Verifikasi owner requester menerima tepat 2 notifikasi (bukan 3, bukan duplikat)
+    const ownerNotifsRes = await fetch(`${baseUrl}/api/notifications`, {
+      headers: { Cookie: rNotif.cookie },
+    });
+    const ownerNotifsBody = await ownerNotifsRes.json();
+    assert.equal(ownerNotifsRes.status, 200);
+    assert.equal(ownerNotifsBody.unread_count, 2);
+    assert.equal(ownerNotifsBody.notifications.length, 2);
+
+    const firstNotif = ownerNotifsBody.notifications.find(
+      (n) => n.metadata?.recommendation_id === recSuggested.id
+    );
+    assert.ok(firstNotif);
+    assert.equal(firstNotif.notification_type, "ai_backhaul_interest");
+    assert.equal(firstNotif.title, "Ada Perusahaan Berminat dengan Shipment Anda");
+    assert.ok(firstNotif.message.includes(`PT Provider Minat ${runId}`));
+    assert.equal(firstNotif.metadata.shipment_request_id, shpSuggestedId);
+    assert.equal(firstNotif.metadata.trip_id, trip1Id);
+    assert.equal(firstNotif.metadata.provider_company_id, pNotif.companyId);
+    assert.equal("accepted_at" in firstNotif.metadata, false);
+    assert.equal("driver_contact" in firstNotif.metadata, false);
+    assert.equal("phone_number" in firstNotif.metadata, false);
+
+    // Verifikasi member kedua juga menerima tepat 2 notifikasi
+    const memberNotifsRes = await fetch(`${baseUrl}/api/notifications`, {
+      headers: { Cookie: memberCookie },
+    });
+    const memberNotifsBody = await memberNotifsRes.json();
+    assert.equal(memberNotifsBody.unread_count, 2);
+    assert.equal(memberNotifsBody.notifications.length, 2);
+
+    // Verifikasi outsider tidak menerima notifikasi apa pun
+    const outsiderNotifsRes = await fetch(`${baseUrl}/api/notifications`, {
+      headers: { Cookie: outsider.cookie },
+    });
+    const outsiderNotifsBody = await outsiderNotifsRes.json();
+    assert.equal(outsiderNotifsBody.unread_count, 0);
+    assert.equal(outsiderNotifsBody.notifications.length, 0);
   });
 });
