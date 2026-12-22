@@ -21,6 +21,7 @@ import {
   consolePrimaryBtnClass,
   consoleSecondaryBtnClass,
 } from "@/components/ConsolePrimitives";
+import { TableRowsSkeleton } from "@/components/Skeletons";
 
 const ADMIN_COMPANY_STATUS_OPTIONS: AppSelectOption[] = [
   { value: "", label: "Semua Status" },
@@ -312,10 +313,11 @@ export function AdminCompaniesContent() {
         </div>
 
         {isLoading ? (
-          <div className="flex items-center gap-3 px-5 py-12 text-sm text-[#18324B]/72">
-            <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#18324B] border-t-transparent" />
-            <span>Memuat daftar perusahaan dari server...</span>
-          </div>
+          <TableRowsSkeleton
+            rows={5}
+            columns={5}
+            label="Memuat daftar perusahaan dari server..."
+          />
         ) : companies.length === 0 ? (
           <div className="px-5 py-12 text-center">
             <p className="text-sm font-semibold text-[#18324B]">

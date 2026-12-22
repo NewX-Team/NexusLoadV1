@@ -54,6 +54,7 @@ import {
   consolePrimaryBtnClass,
   consoleSecondaryBtnClass,
 } from "@/components/ConsolePrimitives";
+import { DetailPageSkeleton } from "@/components/Skeletons";
 
 interface PreviewState {
   doc: AdminCompanyDocument;
@@ -297,14 +298,7 @@ export function AdminCompanyDetailContent() {
   }
 
   if (isLoading && !detail) {
-    return (
-      <div className="flex min-h-[45vh] items-center justify-center py-12">
-        <div className="flex items-center gap-3 rounded-[6px] border border-[#18324B]/18 bg-[#FBF9F4] px-5 py-3.5 text-sm font-medium text-[#18324B]">
-          <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#18324B] border-t-transparent" />
-          <span>Memuat profil lengkap perusahaan...</span>
-        </div>
-      </div>
-    );
+    return <DetailPageSkeleton label="Memuat profil lengkap perusahaan..." />;
   }
 
   if (loadError || !detail) {

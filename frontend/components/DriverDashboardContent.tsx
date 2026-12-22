@@ -27,6 +27,7 @@ import {
   DriverTripStatusBadge,
   DriverVehicleInspectionBadge,
 } from "@/components/DriverStatusBadges";
+import { CardListSkeleton } from "@/components/Skeletons";
 import {
   ConsoleAlert,
   ConsolePageHeader,
@@ -155,10 +156,10 @@ export function DriverDashboardContent({
       )}
 
       {isLoading ? (
-        <div className="flex items-center gap-3 rounded-[6px] border border-[#18324B]/16 bg-[#FBF9F4] px-5 py-10 text-sm text-[#18324B]/74">
-          <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#18324B] border-t-transparent" />
-          <span>Memuat daftar penugasan perjalanan...</span>
-        </div>
+        <CardListSkeleton
+          count={3}
+          label="Memuat daftar penugasan perjalanan..."
+        />
       ) : trips.length === 0 ? (
         <section className={`${consolePanelClass} px-5 py-10 text-center`}>
           <p className="text-base font-bold text-[#18324B]">

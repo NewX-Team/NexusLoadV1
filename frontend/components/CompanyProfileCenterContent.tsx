@@ -22,6 +22,7 @@ import {
   consolePrimaryBtnClass,
   consoleSecondaryBtnClass,
 } from "@/components/ConsolePrimitives";
+import { DetailPageSkeleton, DetailPanelSkeleton } from "@/components/Skeletons";
 
 type ProfileTabId = "company" | "security" | "documents";
 
@@ -140,14 +141,7 @@ export function CompanyProfileCenterContent() {
   }
 
   if (workspace?.isLoading) {
-    return (
-      <div className="flex min-h-[45vh] items-center justify-center py-12">
-        <div className="flex items-center gap-3 rounded-[6px] border border-[#18324B]/18 bg-[#FBF9F4] px-5 py-3.5 text-sm font-medium text-[#18324B]">
-          <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#18324B] border-t-transparent" />
-          Memuat sesi pengguna...
-        </div>
-      </div>
-    );
+    return <DetailPageSkeleton label="Memuat sesi pengguna..." />;
   }
 
   if (!session) {
@@ -309,12 +303,7 @@ export function CompanyProfileCenterContent() {
         {/* Active Profile Content Panel */}
         <div className="min-w-0 lg:col-span-9">
           {isLoadingProfile ? (
-            <div
-              className={`${consolePanelClass} flex items-center gap-3 p-6 text-sm text-[#18324B]/74`}
-            >
-              <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#18324B] border-t-transparent" />
-              <span>Memuat data profil dari server...</span>
-            </div>
+            <DetailPanelSkeleton label="Memuat data profil dari server..." />
           ) : activeTab === "company" ? (
             company && membership ? (
               <CompanyProfileSection

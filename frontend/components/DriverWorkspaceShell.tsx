@@ -22,6 +22,7 @@ import {
   consolePrimaryBtnClass,
   consoleSecondaryBtnClass,
 } from "@/components/ConsolePrimitives";
+import { WorkspaceSkeleton } from "@/components/Skeletons";
 
 interface DriverNavItem {
   id: "home" | "trips" | "history" | "profile";
@@ -166,12 +167,10 @@ export function DriverWorkspaceShell({ children }: { children: ReactNode }) {
 
   if (workspace?.isLoading) {
     return (
-      <div className="flex min-h-screen flex-1 items-center justify-center bg-[#F4F1E8] px-5 py-10 font-sans text-[#18324B]">
-        <div className="flex items-center gap-3 rounded-[6px] border border-[#18324B]/18 bg-[#FBF9F4] px-5 py-3.5 text-sm font-medium">
-          <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#18324B] border-t-transparent" />
-          <span>Memuat ruang tugas pengemudi...</span>
-        </div>
-      </div>
+      <WorkspaceSkeleton
+        variant="driver"
+        label="Memuat ruang tugas pengemudi..."
+      />
     );
   }
 
@@ -203,12 +202,10 @@ export function DriverWorkspaceShell({ children }: { children: ReactNode }) {
     }
 
     return (
-      <div className="flex min-h-screen flex-1 items-center justify-center bg-[#F4F1E8] px-5 py-10 font-sans text-[#18324B]">
-        <div className="flex items-center gap-3 rounded-[6px] border border-[#18324B]/18 bg-[#FBF9F4] px-5 py-3.5 text-sm font-medium">
-          <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#18324B] border-t-transparent" />
-          <span>Mengalihkan ke halaman masuk...</span>
-        </div>
-      </div>
+      <WorkspaceSkeleton
+        variant="driver"
+        label="Mengalihkan ke halaman masuk..."
+      />
     );
   }
 

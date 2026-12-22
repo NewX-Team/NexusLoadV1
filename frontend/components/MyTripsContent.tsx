@@ -32,6 +32,7 @@ import {
 } from "@/components/DriverStatusBadges";
 import { DriverTripReportForm } from "@/components/DriverTripReportForm";
 import { DriverAuthorizedPhotoModal } from "@/components/DriverAuthorizedPhotoModal";
+import { CardListSkeleton, DetailPanelSkeleton } from "@/components/Skeletons";
 import {
   ConsoleAlert,
   ConsolePageHeader,
@@ -286,10 +287,10 @@ function MyTripsInner() {
       )}
 
       {isLoadingTrips ? (
-        <div className="flex items-center gap-3 rounded-[6px] border border-[#18324B]/16 bg-[#FBF9F4] px-5 py-10 text-sm text-[#18324B]/74">
-          <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#18324B] border-t-transparent" />
-          <span>Memuat perjalanan yang ditugaskan...</span>
-        </div>
+        <CardListSkeleton
+          count={3}
+          label="Memuat perjalanan yang ditugaskan..."
+        />
       ) : trips.length === 0 ? (
         <section className={`${consolePanelClass} px-5 py-10 text-center`}>
           <p className="text-base font-bold text-[#18324B]">
@@ -437,10 +438,7 @@ function MyTripsInner() {
               className="lg:col-span-7"
             >
               {isLoadingDetail ? (
-                <div className={`${consolePanelClass} flex items-center gap-3 p-6 text-sm text-[#18324B]/74`}>
-                  <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#18324B] border-t-transparent" />
-                  <span>Memuat detail perjalanan...</span>
-                </div>
+                <DetailPanelSkeleton label="Memuat detail perjalanan..." />
               ) : detailError ? (
                 <ConsoleAlert tone="error" title="Gagal Memuat Detail Perjalanan">
                   {detailError}

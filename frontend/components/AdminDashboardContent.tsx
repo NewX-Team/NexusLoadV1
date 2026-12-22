@@ -18,6 +18,7 @@ import {
   consolePrimaryBtnClass,
   consoleSecondaryBtnClass,
 } from "@/components/ConsolePrimitives";
+import { TableRowsSkeleton } from "@/components/Skeletons";
 
 const EMPTY_SUMMARY: AdminCompanySummary = {
   total: 0,
@@ -197,10 +198,11 @@ export function AdminDashboardContent() {
         </div>
 
         {isLoading ? (
-          <div className="flex items-center gap-3 px-5 py-10 text-sm text-[#18324B]/72">
-            <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#18324B] border-t-transparent" />
-            <span>Memuat data perusahaan dari server...</span>
-          </div>
+          <TableRowsSkeleton
+            rows={4}
+            columns={4}
+            label="Memuat data perusahaan dari server..."
+          />
         ) : priorityQueue.length === 0 ? (
           <div className="px-5 py-10 text-center">
             <p className="text-sm font-semibold text-[#18324B]">

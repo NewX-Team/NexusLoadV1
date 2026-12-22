@@ -18,6 +18,7 @@ import {
 import { logoutUser } from "@/lib/api/auth";
 import { useWorkspaceSession } from "@/components/WorkspaceSessionContext";
 import { AccountMenu } from "@/components/AccountMenu";
+import { WorkspaceSkeleton } from "@/components/Skeletons";
 import {
   ConsoleGateCard,
   consolePrimaryBtnClass,
@@ -329,12 +330,10 @@ export function AdminWorkspaceShell({ children }: { children: ReactNode }) {
 
   if (workspace?.isLoading) {
     return (
-      <div className="flex min-h-screen flex-1 items-center justify-center bg-[#F4F1E8] px-6 py-12 font-sans text-[#18324B]">
-        <div className="flex items-center gap-3 rounded-[6px] border border-[#18324B]/18 bg-[#FBF9F4] px-5 py-3.5 text-sm font-medium">
-          <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#18324B] border-t-transparent" />
-          <span>Memuat konsol administrasi Nexus Load...</span>
-        </div>
-      </div>
+      <WorkspaceSkeleton
+        variant="admin"
+        label="Memuat konsol administrasi Nexus Load..."
+      />
     );
   }
 
@@ -366,12 +365,10 @@ export function AdminWorkspaceShell({ children }: { children: ReactNode }) {
     }
 
     return (
-      <div className="flex min-h-screen flex-1 items-center justify-center bg-[#F4F1E8] px-6 py-12 font-sans text-[#18324B]">
-        <div className="flex items-center gap-3 rounded-[6px] border border-[#18324B]/18 bg-[#FBF9F4] px-5 py-3.5 text-sm font-medium">
-          <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#18324B] border-t-transparent" />
-          <span>Mengalihkan ke halaman masuk...</span>
-        </div>
-      </div>
+      <WorkspaceSkeleton
+        variant="admin"
+        label="Mengalihkan ke halaman masuk..."
+      />
     );
   }
 

@@ -25,6 +25,7 @@ import {
   consolePanelClass,
   consoleSecondaryBtnClass,
 } from "@/components/ConsolePrimitives";
+import { CardListSkeleton } from "@/components/Skeletons";
 
 function DriverHistoryInner() {
   const router = useRouter();
@@ -127,10 +128,10 @@ function DriverHistoryInner() {
       )}
 
       {isLoading ? (
-        <div className="flex items-center gap-3 rounded-[6px] border border-[#18324B]/16 bg-[#FBF9F4] px-5 py-10 text-sm text-[#18324B]/74">
-          <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#18324B] border-t-transparent" />
-          <span>Memuat riwayat laporan perjalanan...</span>
-        </div>
+        <CardListSkeleton
+          count={4}
+          label="Memuat riwayat laporan perjalanan..."
+        />
       ) : (
         <div className="space-y-6">
           {/* Report Type Filter Tabs */}

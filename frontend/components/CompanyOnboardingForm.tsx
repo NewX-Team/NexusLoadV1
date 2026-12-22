@@ -11,6 +11,7 @@ import {
   consolePrimaryBtnClass,
   consoleSecondaryBtnClass,
 } from "@/components/ConsolePrimitives";
+import { DetailPanelSkeleton } from "@/components/Skeletons";
 
 const SUGGESTED_INDUSTRIES = [
   "Logistik & Transportasi",
@@ -170,14 +171,7 @@ export function CompanyOnboardingForm() {
   }
 
   if (gateState.status === "checking") {
-    return (
-      <div className="flex items-center justify-center py-8">
-        <div className="flex items-center gap-3 text-sm font-medium text-[#18324B]/80">
-          <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#18324B] border-t-transparent" />
-          Memeriksa status akun Company...
-        </div>
-      </div>
-    );
+    return <DetailPanelSkeleton label="Memeriksa status akun Company..." />;
   }
 
   if (gateState.status === "forbidden" || gateState.status === "error") {

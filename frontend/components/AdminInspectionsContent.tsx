@@ -47,6 +47,7 @@ import {
   consolePrimaryBtnClass,
   consoleSecondaryBtnClass,
 } from "@/components/ConsolePrimitives";
+import { TableRowsSkeleton } from "@/components/Skeletons";
 
 const ADMIN_INSPECTION_FILTER_OPTIONS: AppSelectOption[] = [
   { value: "", label: "Semua Kondisi" },
@@ -564,10 +565,11 @@ export function AdminInspectionsContent() {
           </div>
 
           {isLoadingFleet || isLoadingCompanies ? (
-            <div className="flex items-center gap-3 px-5 py-12 text-sm text-[#18324B]/72">
-              <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#18324B] border-t-transparent" />
-              <span>Memuat daftar kendaraan...</span>
-            </div>
+            <TableRowsSkeleton
+              rows={5}
+              columns={5}
+              label="Memuat daftar kendaraan..."
+            />
           ) : filteredVehicles.length === 0 ? (
             <div className="px-5 py-12 text-center">
               <p className="text-sm font-semibold text-[#18324B]">
@@ -994,10 +996,12 @@ export function AdminInspectionsContent() {
                 </div>
 
                 {isLoadingHistory ? (
-                  <div className="flex items-center gap-2.5 py-6 text-xs text-[#18324B]/72">
-                    <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#18324B] border-t-transparent" />
-                    <span>Memuat riwayat inspeksi...</span>
-                  </div>
+                  <TableRowsSkeleton
+                    rows={3}
+                    columns={4}
+                    compact
+                    label="Memuat riwayat inspeksi..."
+                  />
                 ) : historyError ? (
                   <ConsoleAlert tone="error">{historyError}</ConsoleAlert>
                 ) : inspections.length === 0 ? (

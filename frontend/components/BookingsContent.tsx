@@ -38,6 +38,7 @@ import {
   consolePrimaryBtnClass,
   consoleSecondaryBtnClass,
 } from "@/components/ConsolePrimitives";
+import { BookingsPageSkeleton, CardListSkeleton } from "@/components/Skeletons";
 
 const BOOKING_STATUS_OPTIONS: AppSelectOption[] = [
   { value: "", label: "Semua Status" },
@@ -420,14 +421,7 @@ export function BookingsContent() {
   }
 
   if (gateState.status === "loading") {
-    return (
-      <div className="flex min-h-[50vh] items-center justify-center py-12">
-        <div className="flex items-center gap-3 rounded-[6px] border border-[#18324B]/18 bg-[#FBF9F4] px-5 py-3.5 text-sm font-medium text-[#18324B]">
-          <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#18324B] border-t-transparent" />
-          Memuat sistem booking...
-        </div>
-      </div>
-    );
+    return <BookingsPageSkeleton label="Memuat sistem booking..." />;
   }
 
   if (gateState.status === "needs_onboarding") {
@@ -717,12 +711,10 @@ export function BookingsContent() {
               </div>
 
               {tripsLoading ? (
-                <div
-                  className={`${consolePanelClass} p-8 text-center text-sm text-[#18324B]/70`}
-                >
-                  Mencari trip yang memenuhi kriteria rute, jadwal, dan sisa
-                  kapasitas...
-                </div>
+                <CardListSkeleton
+                  count={2}
+                  label="Mencari trip yang memenuhi kriteria rute, jadwal, dan sisa kapasitas..."
+                />
               ) : tripsError ? (
                 <ConsoleAlert tone="error">{tripsError}</ConsoleAlert>
               ) : availableTrips.length === 0 ? (

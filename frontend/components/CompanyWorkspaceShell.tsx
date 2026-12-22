@@ -31,6 +31,7 @@ import {
   type AccountMenuStatusBadge,
 } from "@/components/AccountMenu";
 import { NotificationBell } from "@/components/NotificationBell";
+import { WorkspaceSkeleton } from "@/components/Skeletons";
 import {
   VerificationStatusTag,
   consoleSecondaryBtnClass,
@@ -295,15 +296,13 @@ export function CompanyWorkspaceShell({ children }: { children: ReactNode }) {
     }
   }
 
-  // While initial session resolves, show neutral Warm Ivory workspace loader
+  // While initial session resolves, show Warm Ivory workspace skeleton
   if (workspace?.isLoading) {
     return (
-      <div className="flex min-h-screen flex-1 items-center justify-center bg-[#F4F1E8] px-6 py-12 font-sans text-[#18324B]">
-        <div className="flex items-center gap-3 rounded-[6px] border border-[#18324B]/18 bg-[#FBF9F4] px-5 py-3.5 text-sm font-medium">
-          <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#18324B] border-t-transparent" />
-          <span>Memuat ruang kerja Nexus Load...</span>
-        </div>
-      </div>
+      <WorkspaceSkeleton
+        variant="company"
+        label="Memuat ruang kerja Nexus Load..."
+      />
     );
   }
 

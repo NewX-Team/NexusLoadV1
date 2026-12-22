@@ -29,6 +29,7 @@ import {
   consolePrimaryBtnClass,
   consoleSecondaryBtnClass,
 } from "@/components/ConsolePrimitives";
+import { TablePageSkeleton } from "@/components/Skeletons";
 
 const TRIP_STATUS_OPTIONS: AppSelectOption[] = [
   { value: "", label: "Semua Status" },
@@ -196,12 +197,12 @@ export function TripsContent() {
 
   if (gateState.status === "loading") {
     return (
-      <div className="flex min-h-[50vh] items-center justify-center py-12">
-        <div className="flex items-center gap-3 rounded-[6px] border border-[#18324B]/18 bg-[#FBF9F4] px-5 py-3.5 text-sm font-medium text-[#18324B]">
-          <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#18324B] border-t-transparent" />
-          Memuat manajemen perjalanan...
-        </div>
-      </div>
+      <TablePageSkeleton
+        metricCount={4}
+        rows={5}
+        columns={5}
+        label="Memuat manajemen perjalanan..."
+      />
     );
   }
 
